@@ -44,11 +44,11 @@ else
   HARDENED="FAIL afl-qcc hardened mode is hardened (stack protector present)"
 fi
 
-ssh "$HOST" "rm -rf $REMOTE && mkdir -p $REMOTE/bin"
+ssh -n "$HOST" "rm -rf $REMOTE && mkdir -p $REMOTE/bin"
 scp -q "$OUT"/target/bin/* "$HOST:$REMOTE/bin/"
 scp -q "$B"/test-* "$HERE/tests/target-checks.sh" "$HOST:$REMOTE/"
-RESULTS=$( { echo "$HARDENED"; ssh "$HOST" "sh $REMOTE/target-checks.sh"; } )
-ssh "$HOST" "rm -rf $REMOTE"
+RESULTS=$( { echo "$HARDENED"; ssh -n "$HOST" "sh $REMOTE/target-checks.sh"; } )
+ssh -n "$HOST" "rm -rf $REMOTE"
 
 echo "$RESULTS"
 pass=$(echo "$RESULTS" | grep -c '^PASS' || true)

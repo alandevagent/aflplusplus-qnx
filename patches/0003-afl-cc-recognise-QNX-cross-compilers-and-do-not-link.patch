@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alanahmet <cs.ahmetyusufalan@gmail.com>
 Date: Thu, 10 Dec 2026 01:23:12 +0300
-Subject: [PATCH 3/3] afl-cc: recognise QNX cross compilers and do not link
+Subject: [PATCH 3/4] afl-cc: recognise QNX cross compilers and do not link
  -ldl
 
 afl-cc runs on the build host, so its #ifdefs describe the host, not the

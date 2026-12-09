@@ -4,7 +4,8 @@ AFL++'s own checks, run with `tests/upstream-checks.sh x86_64 qnxvm` on 2026-12-
 
 - Target: QNX 8.0.0 x86_64, QEMU image made with `mkqnximage --type=qemu --arch=x86_64`
 - Toolchain: QNX SDP 8.0, `qcc -Vgcc_ntox86_64` (GCC 12.2.0); host Ubuntu 24.04 (WSL), g++ 13.3
-- AFL++ v5.03c (`dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) with `patches/`
+- AFL++ v5.03c (`dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) with `patches/` (0001-0004); rerun after
+  patch 0004 with the same result and no core files left on the target
 
 **18 passed, 0 failed, 2 skipped.**
 

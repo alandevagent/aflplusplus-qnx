@@ -4,7 +4,7 @@ Coverage-guided fuzzing on a QNX 8.0 target with [AFL++](https://github.com/AFLp
 a widely used open-source fuzzer. Programs are compiled and instrumented on the host with QNX's
 own `qcc`; `afl-fuzz` runs on the QNX target.
 
-This repository is not a fork. It holds three small patches against AFL++
+This repository is not a fork. It holds four small patches against AFL++
 [v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
 (commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) and a script that fetches that exact commit,
 applies them and builds everything.
@@ -60,6 +60,9 @@ that, but AFL++'s coverage feedback finds it byte by byte. On our QEMU target th
 3. **Compiler wrapper** (`afl-cc.c`): `afl-cc` runs on the build host, so its `#ifdef`s describe
    the host. It now recognises QNX's compilers (`qcc`, `q++`, `nto*-gcc`) and leaves out `-ldl`
    (QNX has `dlsym` in libc).
+4. **A bug the port exposed** (`afl-tmin.c`, `afl-analyze.c`): their exit handlers could call
+   `unlink(NULL)`, which is undefined behaviour. It faulted on our QNX target: `afl-tmin`
+   ended with SIGSEGV after every successful run. The fix helps every platform.
 
 The GCC plugin itself needs no change: it is built with the host's `g++` against the plugin
 headers that ship with QNX's GCC 12.2.
