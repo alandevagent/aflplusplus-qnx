@@ -30,8 +30,9 @@ scp -q "$T/$BIN" "$HOST:$REMOTE/"
 scp -q "$CRASHES"/id* "$HOST:$REMOTE/in/"
 if [ "$MODE" = asan ]; then
   scp -q "$QNX_TARGET/$VARIANT/lib/libasan.so.8" "$HOST:$REMOTE/lib/"
-  ssh -n "$HOST" "cd $REMOTE && for f in in/*; do i=\$(basename \"\$f\" | cut -d, -f1);
-    LD_LIBRARY_PATH=$REMOTE/lib ASAN_OPTIONS=symbolize=0:detect_leaks=0 on -ad ./$BIN \"\$f\" \
+  # No core files: the dumper would write each ASan process's ~1.8 GB and fill the disk.
+  ssh -n "$HOST" "ulimit -c 0; cd $REMOTE && for f in in/*; do i=\$(basename \"\$f\" | cut -d, -f1);
+    LD_LIBRARY_PATH=$REMOTE/lib ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 on -ad ./$BIN \"\$f\" \
       > out/\$i.log 2>&1; done; true"
 else
   # The dumper names cores after the program, so move each one aside.
