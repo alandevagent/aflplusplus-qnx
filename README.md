@@ -4,7 +4,7 @@ Coverage-guided fuzzing on a QNX 8.0 target with [AFL++](https://github.com/AFLp
 a widely used open-source fuzzer. Programs are compiled and instrumented on the host with QNX's
 own `qcc`; `afl-fuzz` runs on the QNX target.
 
-This repository is not a fork. It holds four small patches against AFL++
+This repository is not a fork. It holds five small patches against AFL++
 [v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
 (commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) and a script that fetches that exact commit,
 applies them and builds everything.
@@ -33,7 +33,8 @@ source ~/qnx800/qnxsdp-env.sh
 Everything lands in `out/qnx-<variant>/`:
 
 - `host/bin/afl-qcc`, `host/bin/afl-q++`: use them like `qcc`/`q++`. They add AFL++'s GCC
-  plugin and link its runtime.
+  plugin and link its runtime. `-fsanitize=fuzzer` links AFL++'s libFuzzer driver, so existing
+  `LLVMFuzzerTestOneInput` harnesses (as in OSS-Fuzz) build unchanged.
 - `target/bin/`: `afl-fuzz`, `afl-showmap`, `afl-tmin`, `afl-cmin`, `afl-analyze`,
   `afl-gotcpu`. Copy them to the target.
 
@@ -50,6 +51,23 @@ ssh qnxvm 'cd /tmp/afl && mkdir -p in && echo hello > in/seed &&
 that, but AFL++'s coverage feedback finds it byte by byte. On our QEMU target the crash is in
 `out/default/crashes/` within a couple of minutes.
 
+### With AddressSanitizer
+
+Most memory bugs do not crash on their own. Build with `AFL_USE_ASAN=1` and ASan turns each one
+into a crash the fuzzer saves:
+
+```sh
+AFL_USE_ASAN=1 out/qnx-x86_64/host/bin/afl-qcc -O1 -g -fsanitize=fuzzer harness.c lib.c -o fuzz_lib
+scp $QNX_TARGET/x86_64/lib/libasan.so.8 qnxvm:/tmp/afl/lib/   # the target image lacks it
+ssh qnxvm 'cd /tmp/afl && LD_LIBRARY_PATH=/tmp/afl/lib AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 \
+  on -ad ./afl-fuzz -m none -i in -o out -- ./fuzz_lib'
+```
+
+- `on -ad` starts the fuzzer with address-space randomisation off, which ASan on QNX needs.
+- Give the target at least 6 GB of RAM. Each ASan process takes about 1.8 GB on start, and
+  the fuzzer keeps two alive (its fork server and the current child). With 4 GB our
+  campaigns ran out of memory after a while.
+
 ## What the patches change
 
 1. **Build** (`GNUmakefile`): `make SYS=QNX` cross-compiles the fuzzer with `qcc`. QNX has no
@@ -63,6 +81,9 @@ that, but AFL++'s coverage feedback finds it byte by byte. On our QEMU target th
 4. **A bug the port exposed** (`afl-tmin.c`, `afl-analyze.c`): their exit handlers could call
    `unlink(NULL)`, which is undefined behaviour. It faulted on our QNX target: `afl-tmin`
    ended with SIGSEGV after every successful run. The fix helps every platform.
+5. **Sanitizers** (`afl-cc.c`): `qcc` compiles `-fsanitize=address`/`undefined` but does not
+   link the runtimes, so `afl-cc` adds `-lasan`/`-lubsan` for QNX when `AFL_USE_ASAN` or
+   `AFL_USE_UBSAN` is set.
 
 The GCC plugin itself needs no change: it is built with the host's `g++` against the plugin
 headers that ship with QNX's GCC 12.2.

@@ -20,16 +20,18 @@ COMMIT=dbaf11913c1b2702dee5b4d3dcfffd52f1defe50
 
 VARIANT=${1:-x86_64}
 case $VARIANT in
-  x86_64)    QCC_TARGET=gcc_ntox86_64;      NTO_GCC=ntox86_64-gcc;  ARCH=x86_64 ;;
-  aarch64le) QCC_TARGET=gcc_ntoaarch64le;   NTO_GCC=ntoaarch64-gcc; ARCH=aarch64 ;;
+  x86_64)    QCC_TARGET=gcc_ntox86_64;    NTO=ntox86_64;  ARCH=x86_64 ;;
+  aarch64le) QCC_TARGET=gcc_ntoaarch64le; NTO=ntoaarch64; ARCH=aarch64 ;;
   *) echo "usage: $0 [x86_64|aarch64le]" >&2; exit 2 ;;
 esac
+NTO_GCC=$NTO-gcc
+NTO_AR=$NTO-ar
 
 if [ -z "${QNX_TARGET:-}" ] || ! command -v qcc >/dev/null 2>&1; then
   echo "error: the QNX SDP 8.0 environment is not set; run: source <sdp>/qnxsdp-env.sh" >&2
   exit 2
 fi
-for tool in git make gcc g++ "$NTO_GCC"; do
+for tool in git make gcc g++ "$NTO_GCC" "$NTO_AR"; do
   command -v "$tool" >/dev/null 2>&1 || { echo "error: '$tool' not found" >&2; exit 2; }
 done
 
@@ -77,6 +79,9 @@ patched_tree "$H"
     ./afl-gcc-pass.so ./afl-gcc-cmplog-pass.so ./afl-gcc-cmptrs-pass.so
   make -s -f GNUmakefile.gcc_plugin CC="qcc -V$QCC_TARGET" CPPFLAGS=-DUSEMMAP=1 \
     ./afl-compiler-rt.o
+  # libFuzzer-style harnesses (LLVMFuzzerTestOneInput) link it via -fsanitize=fuzzer
+  make -s -C utils/aflpp_driver CC="qcc -V$QCC_TARGET" AR="$NTO_AR" LLVM_CONFIG=false \
+    libAFLDriver.a
 ) > "$WORK/host-$VARIANT.log" 2>&1 || { tail -30 "$WORK/host-$VARIANT.log"; exit 1; }
 
 # 3. Target side: the fuzzer and its tools, cross-compiled with qcc.
@@ -96,7 +101,7 @@ cp "$H/afl-cc" "$OUT/host/bin/"
 ln -s afl-cc "$OUT/host/bin/afl-gcc-fast"
 ln -s afl-cc "$OUT/host/bin/afl-g++-fast"
 cp "$H"/afl-gcc-pass.so "$H"/afl-gcc-cmplog-pass.so "$H"/afl-gcc-cmptrs-pass.so \
-   "$H/afl-compiler-rt.o" "$H/dynamic_list.txt" "$OUT/host/lib/afl/"
+   "$H/afl-compiler-rt.o" "$H/libAFLDriver.a" "$H/dynamic_list.txt" "$OUT/host/lib/afl/"
 mkdir -p "$OUT/host/lib/afl/include"
 cp "$H/include/afl-ijon-min.h" "$OUT/host/lib/afl/include/"
 for t in $TOOLS; do cp "$T/$t" "$OUT/target/bin/"; done
