@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alanahmet <cs.ahmetyusufalan@gmail.com>
+Date: Thu, 10 Dec 2026 01:23:12 +0300
+Subject: [PATCH 2/3] Build on systems without endian.h, dirent.d_type or
+ syscall()
+
+QNX has none of the three:
+- afl-performance.c: use the compiler's __BYTE_ORDER__ when <endian.h>
+  is not needed.
+- afl-fuzz-init.c, afl-cmin.c: when DT_REG is not defined, decide with
+  stat() as the DT_UNKNOWN path already does.
+- afl-compiler-rt.o.c: no <sys/syscall.h> on QNX; probe readability with
+  write(2) as on OpenBSD.
+---
+ instrumentation/afl-compiler-rt.o.c | 6 ++++--
+ src/afl-cmin.c                      | 7 ++++++-
+ src/afl-fuzz-init.c                 | 5 +++++
+ src/afl-performance.c               | 4 +++-
+ 4 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/instrumentation/afl-compiler-rt.o.c b/instrumentation/afl-compiler-rt.o.c
+index 0ecd43d..c905814 100644
+--- a/instrumentation/afl-compiler-rt.o.c
++++ b/instrumentation/afl-compiler-rt.o.c
+@@ -119,7 +119,7 @@ static inline void afl_sync_wake(void *uaddr) {
+ 
+ }
+ 
+-#elif !defined(__HAIKU__) && !defined(__OpenBSD__)
++#elif !defined(__HAIKU__) && !defined(__OpenBSD__) && !defined(__QNXNTO__)
+   #include <sys/syscall.h>
+ #endif
+ #if !defined(__HAIKU__) && !defined(__OpenBSD__) && defined(SYS_writev)
+@@ -4557,7 +4557,9 @@ static int area_is_valid(void *ptr, size_t len) {
+ 
+ #ifdef __HAIKU__
+   long r = _kern_write(__afl_dummy_fd[1], -1, ptr, len);
+-#elif defined(__OpenBSD__)
++#elif defined(__OpenBSD__) || defined(__QNXNTO__)
++  /* no syscall(2) on these systems: write(2) still faults with EFAULT on
++     an unreadable buffer instead of crashing */
+   long r = write(__afl_dummy_fd[1], ptr, len);
+ #elif defined(__APPLE__) && defined(__MACH__)
+   /* syscall(2) is flagged deprecated on modern macOS, but the BSD numbers
+diff --git a/src/afl-cmin.c b/src/afl-cmin.c
+index f333ba2..c824e3e 100644
+--- a/src/afl-cmin.c
++++ b/src/afl-cmin.c
+@@ -3002,11 +3002,16 @@ static void *collect_worker(void *arg) {
+         u8 is_dir = 0;
+         u8 is_reg = 0;
+ 
++        /* Not every system has d_type in struct dirent (QNX does not);
++           without it, always ask stat(). */
++#if defined(DT_DIR) && defined(DT_REG)
+         if (entry->d_type == DT_DIR)
+           is_dir = 1;
+         else if (entry->d_type == DT_REG)
+           is_reg = 1;
+-        else if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK) {
++        else if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK)
++#endif
++        {
+ 
+           /* Follow symlinks like afl-cmin.py does, cycles are caught by
+              dir_already_seen() */
+diff --git a/src/afl-fuzz-init.c b/src/afl-fuzz-init.c
+index 4d5e896..3a27ba8 100644
+--- a/src/afl-fuzz-init.c
++++ b/src/afl-fuzz-init.c
+@@ -800,6 +800,9 @@ void read_foreign_testcases(afl_state_t *afl, int first) {
+ 
+         struct stat st;
+ 
++        /* Not every system has d_type in struct dirent (QNX does not);
++           the stat() below filters in that case. */
++#ifdef DT_REG
+         if (fn->d_type != DT_REG && fn->d_type != DT_UNKNOWN &&
+             fn->d_type != DT_LNK) {
+ 
+@@ -807,6 +810,8 @@ void read_foreign_testcases(afl_state_t *afl, int first) {
+ 
+         }
+ 
++#endif
++
+         u8 *fn2 =
+             alloc_printf("%s/%s", afl->foreign_syncs[iter].dir, fn->d_name);
+ 
+diff --git a/src/afl-performance.c b/src/afl-performance.c
+index aec119b..8f884e6 100644
+--- a/src/afl-performance.c
++++ b/src/afl-performance.c
+@@ -149,7 +149,9 @@ u64 get_binary_hash(u8 *fn) {
+   #define SHA_BIG_ENDIAN
+ #elif defined __LITTLE_ENDIAN__
+ /* override */
+-#elif defined __BYTE_ORDER
++#elif defined __BYTE_ORDER || defined __BYTE_ORDER__
++  /* __BYTE_ORDER__ is a compiler builtin; systems without <endian.h>
++     (QNX) rely on it. */
+   #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+     #define SHA_BIG_ENDIAN
+   #endif

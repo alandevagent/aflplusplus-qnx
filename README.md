@@ -1,0 +1,79 @@
+# AFL++ for QNX 8.0
+
+Coverage-guided fuzzing on a QNX 8.0 target with [AFL++](https://github.com/AFLplusplus/AFLplusplus),
+a widely used open-source fuzzer. Programs are compiled and instrumented on the host with QNX's
+own `qcc`; `afl-fuzz` runs on the QNX target.
+
+This repository is not a fork. It holds three small patches against AFL++
+[v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
+(commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) and a script that fetches that exact commit,
+applies them and builds everything.
+
+## Status
+
+| | x86_64 | aarch64le |
+|---|---|---|
+| Builds (fuzzer, tools, GCC plugin, runtime) | yes | yes |
+| Runs on a QNX 8.0 target | yes, QEMU | not tested yet |
+| AFL++'s own checks on the target | 18 passed, 0 failed, 2 skipped | — |
+
+Tested on QNX SDP 8.0 (QNX 8.0.0 target image for QEMU x86_64, made with `mkqnximage`),
+toolchain `qcc` with GCC 12.2.0 (`gcc_ntox86_64`), built on Ubuntu 24.04 (WSL).
+The check results are in [docs/test-results.md](docs/test-results.md).
+
+## Build
+
+You need QNX SDP 8.0, `git`, `make`, `gcc` and `g++` on a Linux host.
+
+```sh
+source ~/qnx800/qnxsdp-env.sh
+./build.sh x86_64          # or: ./build.sh aarch64le
+```
+
+Everything lands in `out/qnx-<variant>/`:
+
+- `host/bin/afl-qcc`, `host/bin/afl-q++`: use them like `qcc`/`q++`. They add AFL++'s GCC
+  plugin and link its runtime.
+- `target/bin/`: `afl-fuzz`, `afl-showmap`, `afl-tmin`, `afl-cmin`, `afl-analyze`,
+  `afl-gotcpu`. Copy them to the target.
+
+## Fuzz something
+
+```sh
+out/qnx-x86_64/host/bin/afl-qcc -O1 -g examples/magic/magic.c -o magic
+scp out/qnx-x86_64/target/bin/* magic qnxvm:/tmp/afl/
+ssh qnxvm 'cd /tmp/afl && mkdir -p in && echo hello > in/seed &&
+  AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 ./afl-fuzz -i in -o out -V 120 -- ./magic'
+```
+
+`examples/magic` crashes only on inputs that start with `QNX!`. Random inputs almost never hit
+that, but AFL++'s coverage feedback finds it byte by byte. On our QEMU target the crash is in
+`out/default/crashes/` within a couple of minutes.
+
+## What the patches change
+
+1. **Build** (`GNUmakefile`): `make SYS=QNX` cross-compiles the fuzzer with `qcc`. QNX has no
+   SysV shared memory, so AFL++ uses its mmap (`shm_open`) mode; sockets come from `libsocket`.
+2. **Portability** (`afl-performance.c`, `afl-fuzz-init.c`, `afl-cmin.c`,
+   `afl-compiler-rt.o.c`): QNX has no `<endian.h>`, no `d_type` in `struct dirent` and no
+   `syscall()`; each spot falls back to code AFL++ already has for other systems.
+3. **Compiler wrapper** (`afl-cc.c`): `afl-cc` runs on the build host, so its `#ifdef`s describe
+   the host. It now recognises QNX's compilers (`qcc`, `q++`, `nto*-gcc`) and leaves out `-ldl`
+   (QNX has `dlsym` in libc).
+
+The GCC plugin itself needs no change: it is built with the host's `g++` against the plugin
+headers that ship with QNX's GCC 12.2.
+
+## Run AFL++'s own checks on your target
+
+```sh
+tests/upstream-checks.sh x86_64 qnxvm      # qnxvm: an ssh host alias for the target
+```
+
+This compiles AFL++'s test programs on the host and runs the checks from its
+`test/test-basic.sh` and `test/test-gcc-plugin.sh` on the target, with the same wording.
+
+## Licence
+
+AGPL-3.0-or-later, the same as AFL++ itself (see [LICENSE](LICENSE)). The AFL++ runtime that is
+linked into the programs you fuzz is Apache-2.0 upstream, so your own code is not affected.
