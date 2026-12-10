@@ -44,12 +44,14 @@ Everything lands in `out/qnx-<variant>/`:
 out/qnx-x86_64/host/bin/afl-qcc -O1 -g examples/magic/magic.c -o magic
 scp out/qnx-x86_64/target/bin/* magic qnxvm:/tmp/afl/
 ssh qnxvm 'cd /tmp/afl && mkdir -p in && echo hello > in/seed &&
-  AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 ./afl-fuzz -i in -o out -V 120 -- ./magic'
+  AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 ./afl-fuzz -i in -o out -V 600 -- ./magic'
 ```
 
 `examples/magic` crashes only on inputs that start with `QNX!`. Random inputs almost never hit
-that, but AFL++'s coverage feedback finds it byte by byte. On our QEMU target the crash is in
-`out/default/crashes/` within a couple of minutes.
+that, but AFL++'s coverage feedback finds it byte by byte. It can take several minutes (one of
+our runs had not found it after two), so this example fuzzes for ten; the crash then waits in
+`out/default/crashes/`. The codelab in `docs/codelab/` uses a library that finds its bug in
+seconds.
 
 ### With AddressSanitizer
 
