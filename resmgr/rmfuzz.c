@@ -39,8 +39,11 @@
  * Replay from outside: with RMFUZZ_REPLAY=<path> the same program is only a client. It
  * sends an input's operations to a resource manager that was started in the normal way and
  * is registered at <path>, as whatever user runs it. That answers who can reach a finding:
- * in the fuzzing process the client is root, so every permission check passes. Pulses are
- * left out (operation 14): only the driver's own timers and interrupt sources send those.
+ * in the fuzzing process the client is root, so every permission check passes. Pulses
+ * (operation 14) are sent with MsgSendPulse() on the client's open file, with the codes in
+ * RMFUZZ_PULSE_CODES (comma-separated, in the order the driver attached them; without it
+ * they are left out). On our target this worked for root and failed with EPERM for an
+ * ordinary user. RMFUZZ_LIST_PULSES=1 in a fuzzing run prints the codes the driver attached.
  * It ends with status 77 if <path> cannot be opened.
  *
  * Link with the flags in rmsan.ldflags and -Wl,--wrap=pulse_attach.
@@ -74,7 +77,8 @@ static char path[256];
 static uint8_t buf[MAX_LEN + 1], reply[4096];
 static int debug;
 static int external; /* RMFUZZ_REPLAY: the driver is another process */
-static int skipped_pulses;
+static int skipped_pulses, refused_pulses;
+static int pulse_fd = -1; /* replay: a connection for pulses when the input opened none */
 
 static int pulses[MAX_PULSES]; /* the pulse codes the driver attached */
 static size_t npulses;
@@ -109,8 +113,8 @@ static pthread_attr_t server_attr;
 /* The dispatch thread. It runs only while an input is being processed and is
  * cancelled in dispatch_block() between inputs, so the process is
  * single-threaded when AFL++'s persistent loop stops it with SIGSTOP. (With a
- * second thread alive at that point, afl-fuzz on QNX lost track of the stopped
- * child and forked a new one for every input.) */
+ * second thread alive at that point, persistent mode did not work in our setup:
+ * a new process was forked for every input.) */
 static void *serve(void *arg) {
     (void)arg;
     for (;;) {
@@ -190,6 +194,12 @@ static void start(void) {
     if (replay != NULL && replay[0] != '\0') {
         external = 1;
         snprintf(path, sizeof path, "%s", replay);
+        const char *codes = getenv("RMFUZZ_PULSE_CODES");
+        for (char *end; codes != NULL && *codes != '\0' && npulses < MAX_PULSES; codes = end + (*end == ',')) {
+            long code = strtol(codes, &end, 10);
+            if (end == codes) break;
+            pulses[npulses++] = (int)code;
+        }
         return;
     }
     STEP("dispatch_create");
@@ -211,6 +221,11 @@ static void start(void) {
     if (debug)
         fprintf(stderr, "rmfuzz: the driver attached %zu pulse code(s); ours is %d, sent on connection %d\n",
                 npulses, sync_code, side);
+    if (getenv("RMFUZZ_LIST_PULSES") != NULL) {
+        fprintf(stderr, "rmfuzz: pulse codes:");
+        for (size_t i = 0; i < npulses; i++) fprintf(stderr, "%s%d", i ? "," : " ", pulses[i]);
+        fprintf(stderr, "\n");
+    }
     STEP("dispatch_context_alloc");
     ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) {
@@ -361,8 +376,22 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         case 14: {
             unsigned index = take(&r, 1);
             long value = (long)take(&r, 4);
-            if (external) skipped_pulses++;
-            if (npulses > 0 && side != -1) {
+            if (external) {
+                /* From outside: on the client's own connection, as whatever user runs it. */
+                int via = *fd;
+                if (via < 0 && npulses > 0) {
+                    if (pulse_fd < 0) pulse_fd = open(path, O_RDONLY);
+                    via = pulse_fd;
+                }
+                if (npulses == 0 || via < 0) {
+                    skipped_pulses++;
+                } else if (MsgSendPulse(via, -1, pulses[index % npulses], (int)value) == -1) {
+                    if (errno == EPERM) refused_pulses++;
+                    else skipped_pulses++;
+                } else {
+                    usleep(20000); /* nothing tells us when the driver has handled it */
+                }
+            } else if (npulses > 0 && side != -1) {
                 TRACE(MsgSendPulse(side, -1, pulses[index % npulses], value), "pulse %d value %ld",
                       pulses[index % npulses], value);
                 drain();
@@ -385,8 +414,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     for (int i = 0; i < NFDS; i++)
         if (fds[i] >= 0) close(fds[i]);
     if (external) {
-        fprintf(stderr, "rmfuzz: replay: sent to %s as uid %d, %d pulse(s) left out\n", path, (int)geteuid(),
-                skipped_pulses);
+        if (pulse_fd >= 0) close(pulse_fd);
+        fprintf(stderr, "rmfuzz: replay: sent to %s as uid %d, %d pulse(s) left out, %d refused\n", path,
+                (int)geteuid(), skipped_pulses, refused_pulses);
         return 0;
     }
     drain();

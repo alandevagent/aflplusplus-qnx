@@ -108,9 +108,11 @@ RMFUZZ_REPLAY=/dev/ring on -u qnxuser ./fuzz_ringdev.plain finding.bin   # the i
 `afl-qnx fuzz` does this for every finding of a target whose build writes a `standalone`
 file (how to start the driver on its own), once as root and once as an ordinary user. The
 report then says, for each finding, **reachable without root**: *yes*, *no* (shown only when
-root sends it, or the user cannot open the device) or *not shown from outside*. Pulses are
-left out of such a replay, because only a driver's own timers and interrupt sources send
-them; a finding that needs one is *not shown from outside*.
+root sends it, the user cannot open the device, or the user may not send the pulses it
+needs) or *not shown from outside*. Pulses are sent with `MsgSendPulse()` on the client's
+open file, with the codes the driver attached (`RMFUZZ_PULSE_CODES`, which `afl-qnx` finds
+out with `RMFUZZ_LIST_PULSES=1`). On our target this worked for root and failed with
+`EPERM` for an ordinary user.
 
 ## The example: ringdev
 
@@ -148,29 +150,20 @@ or `./ringclient normal`. `./ringclient short` sends the message of bug 4: `ring
 - `resmgr/test.sh`: one input for each planted bug. All seven are reported at their source
   lines, bug 4 only by rmsan (the build without it runs the same input to the end); the
   corrected driver runs all of them clean; an ordinary client raises nothing.
-- A 5-minute campaign (`./run-target.sh ringdev qnxvm 300 asan`, starting from ten short
-  seeds that do nothing wrong) reported bugs 1, 3, 4, 5 and 6:
-
-  ```
-  heap-buffer-overflow WRITE                   io_write@ringdev.c:95
-  global-buffer-overflow WRITE                 io_devctl@ringdev.c:169
-  heap-buffer-overflow READ                    io_devctl@ringdev.c:169
-  read-past-received-message (rmsan) READ      io_devctl@ringdev.c:169
-  read-past-received-message (rmsan) READ      io_devctl@ringdev.c:146
-  negative-size-param                          on_expire@ringdev.c:235
-  heap-use-after-free READ                     wake_waiters@ringdev.c:63
-  ```
-
-  Another 5-minute campaign also reported bug 7 (at `io_msg`, lines 217 and 222). Neither
-  reached bug 2, which needs a shrinking resize followed by a long read. Two of the saved
-  inputs ran clean when replayed alone.
+- A 5-minute campaign (`./afl-qnx fuzz ringdev`, starting from ten short seeds that do
+  nothing wrong) gave 5 distinct findings from bugs 3, 4, 5 and 6; the output is in the
+  [README](../README.md). A distinct finding is a kind of error at a source line, so bug 3
+  appears twice: rmsan reports its read first, then ASan the overflow.
+- Other 5-minute campaigns also reported bug 1 (`io_write`, line 95) and bug 7 (`io_msg`,
+  lines 217 and 222). None reached bug 2, which needs a shrinking resize followed by a
+  long read.
 - The same campaign on `ringdev-fixed`: nothing saved.
 
 ## Two things that had to be solved on QNX
 
 - **The dispatch thread only lives during an input.** AFL++'s persistent mode stops the
   fuzzed process with SIGSTOP after each input. With the dispatch thread alive at that
-  moment, afl-fuzz lost track of the stopped process and forked a new one for every
+  moment, persistent mode did not work in our setup: a new process was forked for every
   input. rmfuzz starts the thread for each input and cancels it afterwards.
 - **ASan builds link [targets/asan-tsd-shim.c](../targets/asan-tsd-shim.c)**, a toolchain
   compatibility workaround that ASan builds of resource managers needed in our setup.

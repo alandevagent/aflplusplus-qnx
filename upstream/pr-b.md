@@ -35,7 +35,7 @@ The GCC plugin needs no change. It builds with the host's `g++` against the plug
 
 ## Known issue, not addressed here
 
-In our test setup (ASan builds on a QEMU target) a session sometimes stopped in its first second with "Unable to request new process from fork server". We have not established the cause, so this PR does not work around it.
+In our test setup (ASan builds on a QEMU target, persistent mode) a fuzzed process sometimes stayed stopped after afl-fuzz recorded a timeout. Each such ASan process held about 1.8 GB, and after a few the fork server's `fork()` failed and the session stopped with "Unable to request new process from fork server". With `AFL_FUZZER_LOOPCOUNT=1` it did not happen. We have not found why the stopped process is left behind, so this PR does not work around it.
 
 The changes were prepared with Claude Code and tested by hand as described above.
 

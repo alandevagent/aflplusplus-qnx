@@ -64,7 +64,8 @@ Said plainly, so nobody relies on this for more than it does:
   everything the client sent as received, so one part reading into the next is not reported.
 - **A wrong `xtype` handler** that misreads bytes the client did send.
 - **Two clients at once**, a client that closes or dies while its request is parked, and
-  data races between dispatch threads.
+  data races between dispatch threads. rmfuzz runs one dispatch thread; a resource manager
+  built on a thread pool is fuzzed with its handlers called from that one thread.
 - **Handlers in shared objects** loaded by the resource manager: rmsan's check for "the
   resource manager's own code" is the program itself.
 

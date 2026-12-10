@@ -5,8 +5,8 @@ Subject: [PATCH] afl-compiler-rt: on QNX, retry a failed fork() in the fork
  server
 
 In our QNX 8.0 setup (ASan builds on a QEMU target) the fork server's
-fork() sometimes returned ENOMEM or EAGAIN at the start of a session;
-the cause is not established. The fork server then exits and afl-fuzz
+fork() sometimes failed with ENOMEM or EAGAIN while earlier fuzzed
+processes still held most of the memory. The fork server then exits and afl-fuzz
 stops with "Unable to request new process from fork server (OOM?)". A
 fork a moment later succeeded, so retry for up to a second first.
 ---
@@ -23,8 +23,8 @@ index c905814..cdf285c 100644
        child_pid = fork();
 +#ifdef __QNXNTO__
 +      /* In our QNX setup (ASan builds on a QEMU target) this fork() sometimes
-+         returned ENOMEM or EAGAIN at the start of a session; the cause is
-+         not established, and a moment later it succeeded. Retry for up to a
++         failed with ENOMEM or EAGAIN while earlier fuzzed processes still held
++         most of the memory; a moment later it succeeded. Retry for up to a
 +         second instead of ending the fuzzing session. */
 +      for (int tries = 0; unlikely(child_pid < 0) &&
 +                          (errno == ENOMEM || errno == EAGAIN) && tries < 200;

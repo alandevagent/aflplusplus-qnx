@@ -275,7 +275,7 @@ id:000001,sig:06,src:000011,...
 - `-m none` lifts AFL++'s memory limit; ASan reserves a lot of address space.
 - `LD_LIBRARY_PATH` lets the program find `libasan.so.8`.
 
-`time:281` is in milliseconds: the first crash came after 0.3 s, at input number 896.
+`sig:06` means the program ended with SIGABRT, which is how ASan stops it after a report.
 Replay it and keep ASan's report in a file on your host:
 
 ```bash
@@ -340,8 +340,8 @@ Allocate room for the terminator:
             out->name = malloc(len + 1);
 ```
 
-Rebuild, copy and fuzz again for 60 seconds. Delete the old copy on the target first: QNX
-does not let `scp` overwrite a program that has just run (`scp: dest open ... Failure`):
+Rebuild, copy and fuzz again for 60 seconds. Delete the old copy on the target first: in our
+setup `scp` could not replace a program right after it had run (`scp: dest open ... Failure`):
 
 ```bash
 AFL_USE_ASAN=1 afl-qcc -O1 -g -fsanitize=fuzzer fuzz_records.c records.c -o fuzz_records_asan
@@ -475,32 +475,32 @@ every saved input, groups them by source line, makes each reproducer small with 
 and writes a report:
 
 ```bash
-./afl-qnx fuzz ringdev --time 45
+./afl-qnx fuzz ringdev --time 300
 ```
 
 ```text
 building ringdev ...
-fuzzing ringdev on qnxvm for 45 s ...
+fuzzing ringdev on qnxvm for 300 s ...
 grouping what was found ...
 making the reproducers small ...
 sending each finding from outside, as root and as an ordinary user ...
 target   ringdev (ASan + rmsan) on qnxvm, QNX 8.0.0
-fuzzed   51 s, corpus of 202 inputs
-found    5 distinct findings in 19 saved inputs
+fuzzed   302 s, corpus of 147 inputs
+found    5 distinct findings in 27 saved inputs
    1. read past the received message (rmsan) in io_devctl (ringdev.c:146)
       reachable without root: yes
-      out/qnx-x86_64/report/ringdev/reproducers/01-read-past-the-received-message-rmsan.bin (4 bytes)
-   2. global-buffer-overflow, write in io_devctl (ringdev.c:169)
+      out/qnx-x86_64/report/ringdev/reproducers/01-read-past-the-received-message-rmsan.bin (3 bytes)
+   2. read past the received message (rmsan) in io_devctl (ringdev.c:169)
       reachable without root: yes
-      out/qnx-x86_64/report/ringdev/reproducers/02-global-buffer-overflow-write.bin (8 bytes)
+      out/qnx-x86_64/report/ringdev/reproducers/02-read-past-the-received-message-rmsan.bin (3 bytes)
    3. heap-buffer-overflow, read in io_devctl (ringdev.c:169)
       reachable without root: yes
-      out/qnx-x86_64/report/ringdev/reproducers/03-heap-buffer-overflow-read.bin (13 bytes)
+      out/qnx-x86_64/report/ringdev/reproducers/03-heap-buffer-overflow-read.bin (11 bytes)
    4. heap-use-after-free, read in wake_waiters (ringdev.c:63)
       reachable without root: yes
-      out/qnx-x86_64/report/ringdev/reproducers/04-heap-use-after-free-read.bin (7 bytes)
+      out/qnx-x86_64/report/ringdev/reproducers/04-heap-use-after-free-read.bin (4 bytes)
    5. negative-size-param in on_expire (ringdev.c:235)
-      reachable without root: not shown from outside
+      reachable without root: no
       out/qnx-x86_64/report/ringdev/reproducers/05-negative-size-param.bin (3 bytes)
 report   out/qnx-x86_64/report/ringdev/index.html
 ```
@@ -509,8 +509,10 @@ Your findings will differ: fuzzing is random, and a short run finds some of the 
 not all. What the lines say:
 
 - **Finding 1** is the short message from the previous step, found by the fuzzer by itself.
-- **Findings 2 and 3**: the `DCMD_RING_TAG` handler copies the client's byte count into a
-  16-byte label. A long message overflows the label (`write`); a short one reads past the data.
+- **Findings 2 and 3** are one bug: the `DCMD_RING_TAG` handler copies the byte count the
+  client claims into a 16-byte label. When the client sent fewer bytes, rmsan reports the
+  read past what was sent (finding 2), and ASan the read past the end of the driver's receive
+  buffer (finding 3). Other runs also show it as a write past the label.
 - **Finding 4**: a client waiting in `DCMD_RING_WAIT` gave up (every call gives up after
   10 ms), and the driver kept it on its list of waiters after freeing its record.
 - **Finding 5**: the driver's expiry timer drops more bytes than are stored. Timers send
@@ -519,8 +521,9 @@ not all. What the lines say:
 - **Reachable without root.** Inside the fuzzer the client is root, so every permission
   check passes. `afl-qnx` therefore starts the driver on its own and sends each finding's
   input again from outside, as an ordinary user (`on -u qnxuser`). *Yes* means any user who
-  can open the device can trigger it. Finding 5 needs a pulse, which only the driver's own
-  timer sends, so it is *not shown from outside*.
+  can open the device can trigger it. Finding 5 needs a pulse: the replay sends it with
+  `MsgSendPulse()` on its open file, which worked as root and failed with `EPERM` as
+  `qnxuser` on our target, so the answer is *no*.
 
 Open `out/qnx-x86_64/report/ringdev/index.html` in a browser: each finding has its source
 lines, the stack, the reproducer's bytes and the command that replays it on the target.

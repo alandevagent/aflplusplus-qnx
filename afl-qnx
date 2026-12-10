@@ -532,6 +532,14 @@ def reach(build, target, remote, findings, wanted_user):
     extra = (":" + build.asan_extra()) if build.asan_extra() else ""
     target.sh(f"rm -rf {remote}/reach && mkdir -p {remote}/reach")
     target.push([server, client, *[ROOT / f["reproducer"] for f in checkable]], f"{remote}/reach")
+    # The pulse codes the driver attaches, so that a replay can send its pulses from outside.
+    # They are printed when the harness starts, which an empty input does not do.
+    first = Path(checkable[0]["reproducer"]).name
+    listed = target.sh(f"cd {remote}/reach && RMFUZZ_LIST_PULSES=1 timeout 20 ./{client.name} ./{first} "
+                       f"< /dev/null 2>&1; slay -f -s SIGKILL {client.name} > /dev/null 2>&1; true",
+                       check=False, timeout=60)
+    codes = re.search(r"rmfuzz: pulse codes: ?([\d,]*)", listed)
+    codes = codes.group(1) if codes else ""
     for finding in checkable:
         shown = {}
         for who, prefix in (("root", ""), (user, f"on -u {user} ")):
@@ -541,7 +549,7 @@ def reach(build, target, remote, findings, wanted_user):
 LD_LIBRARY_PATH={remote}/lib ASAN_OPTIONS={REPLAY_ASAN_OPTIONS}{extra} RMSAN_LOG={remote}/reach/rmsan.log \
   on -ad ./{server.name} {args} > server.log 2>&1 < /dev/null &
 i=0; while [ ! -e {REPLAY_PATH} ] && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done
-RMFUZZ_REPLAY={REPLAY_PATH} {prefix}./{client.name} ./{Path(finding['reproducer']).name} > client.log 2>&1 < /dev/null &
+RMFUZZ_REPLAY={REPLAY_PATH} RMFUZZ_PULSE_CODES={codes} {prefix}./{client.name} ./{Path(finding['reproducer']).name} > client.log 2>&1 < /dev/null &
 i=0; while ! grep "rmfuzz: replay:" client.log > /dev/null 2>&1 && [ $i -lt {REPLAY_SECONDS} ]; do sleep 1; i=$((i+1)); done
 sleep 1; slay -f -s SIGKILL {server.name} {client.name} > /dev/null 2>&1; sleep 1
 cat client.log; echo ---- server; cat rmsan.log server.log 2>/dev/null; true""", check=False, timeout=120)
@@ -551,16 +559,18 @@ cat client.log; echo ---- server; cat rmsan.log server.log 2>/dev/null; true""",
                 seen["frames"][0]["function"] == finding["frames"][0]["function"]
             if who == user:
                 refused = "rmfuzz: replay: cannot open" in client_log
-                pulses = re.search(r"(\d+) pulse\(s\) left out", client_log)
+                pulses = re.search(r"(\d+) pulse\(s\) left out, (\d+) refused", client_log)
         if shown[user]:
             verdict, why = "yes", f"the same finding when {user} sends this input to the driver started on its own"
         elif shown["root"]:
             verdict = "no"
             why = (f"{user} cannot open the device" if refused else
+                   f"the pulses this input sends were refused for {user} (MsgSendPulse: EPERM), not for root"
+                   if pulses and int(pulses.group(2)) > 0 else
                    f"shown when root sends this input to the driver started on its own, not when {user} does")
         else:
             verdict = "not shown from outside"
-            why = ("the input uses the driver's own pulses, which only its timers and interrupt sources send"
+            why = ("the input uses pulses whose codes could not be found out, so they were left out"
                    if pulses and int(pulses.group(1)) > 0 else
                    "sent to the driver started on its own, this input did not show it (it may depend on timing)")
         finding["reach"] = {"verdict": verdict, "why": why, "user": user}

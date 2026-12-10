@@ -23,7 +23,10 @@ static __thread int allowed;      /* the report being printed is one we allow */
 static __thread int found;        /* the report being printed is ours */
 static __thread int allowed_last; /* the last report was one we allowed */
 static int keep_going, debug;
-static int null_fd = -1; /* where ASan's reports go while a handler runs; -1: left alone */
+/* Where ASan's reports go while a handler runs (-1: left alone): a private temporary file,
+ * emptied after each report. If ASan dies in the middle of a report (its own CHECK failed),
+ * after_report() is never called, and on_death() prints what the file holds. */
+static int null_fd = -1;
 static int handling;     /* threads inside a handler */
 static const char *log_file; /* RMSAN_LOG: reports go to this file, not to stderr */
 static unsigned long reads;
@@ -74,14 +77,26 @@ static int by_program(void) {
 /* Called by ASan when it has found an error, before it prints the report. */
 void __asan_on_error(void) {
     char *addr = __asan_get_report_address();
+    size_t asked = __asan_get_report_access_size();
+    char *last = addr + (asked ? asked : 1); /* one past the access */
     allowed_last = 0;
-    if (tail.beg == NULL || addr < tail.beg || addr >= tail.end) return; /* not ours */
-    size_t size = __asan_get_report_access_size();
-    if (size == 0 || size > (size_t)(tail.end - addr)) size = (size_t)(tail.end - addr);
+    /* Ours if the access overlaps the bytes not received. It may start inside the message:
+     * a 4-byte read at offset 8 of a 10-byte message is reported at offset 8. */
+    if (tail.beg == NULL || last <= tail.beg || addr >= tail.end) { /* not ours */
+        if (debug) {
+            char line[160];
+            snprintf(line, sizeof line, "rmsan: not ours: addr %p tail msg %p beg %p end %p\n", (void *)addr,
+                     (void *)tail.msg, (void *)tail.beg, (void *)tail.end);
+            say(line);
+        }
+        return;
+    }
+    char *from = addr > tail.beg ? addr : tail.beg, *to = last < tail.end ? last : tail.end;
+    size_t size = (size_t)(to - from); /* the part of the access in the poisoned tail */
 
     if (__asan_get_report_access_type() == 1 || !by_program()) {
         /* A write (a reply being built), or a library reading its own way: allow it. */
-        __asan_unpoison_memory_region(addr, size);
+        __asan_unpoison_memory_region(from, size);
         allowed = 1;
         return;
     }
@@ -92,15 +107,19 @@ void __asan_on_error(void) {
     snprintf(line, sizeof line,
              "rmsan: read of %zu byte(s) at offset %zu of a message of which the client sent "
              "only %zu byte(s)\n",
-             (size_t)__asan_get_report_access_size(), (size_t)(addr - tail.msg),
-             (size_t)(tail.beg - tail.msg));
+             asked, (size_t)(addr - tail.msg), (size_t)(tail.beg - tail.msg));
     say(line);
-    if (keep_going) __asan_unpoison_memory_region(addr, size);
+    if (keep_going) __asan_unpoison_memory_region(from, size);
 }
 
 /* Called by ASan after it has written a report. A report cannot be cancelled, so while
  * handlers run ASan writes to /dev/null and the reports that count are printed here. */
+static void empty_held(void) {
+    if (null_fd >= 0 && ftruncate(null_fd, 0) == 0) lseek(null_fd, 0, SEEK_SET);
+}
+
 static void after_report(const char *report) {
+    empty_held();
     if (allowed) {
         allowed = 0;
         allowed_last = 1;
@@ -118,6 +137,13 @@ static void after_report(const char *report) {
 /* If ASan ends the program right after a report we allowed, it was not allowed to carry on,
  * and the report that explains the exit went to nowhere. */
 static void on_death(void) {
+    char text[4096];
+    ssize_t n;
+    if (null_fd >= 0 && lseek(null_fd, 0, SEEK_SET) == 0)
+        while ((n = read(null_fd, text, sizeof text - 1)) > 0) {
+            text[n] = '\0';
+            say(text);
+        }
     if (allowed_last)
         say("rmsan: the program ended on a write into its receive buffer, which is not an error. "
             "Compile the resource manager with -fsanitize-recover=address and run it with "
@@ -130,7 +156,10 @@ __attribute__((constructor)) static void rmsan_init(void) {
     /* With ASAN_OPTIONS=log_path=... the reports go to that file, allowed ones included. */
     const char *log = __sanitizer_get_report_path();
     if (log == NULL || *log == '\0') {
-        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        char held[] = "/tmp/rmsan.XXXXXX";
+        null_fd = mkstemp(held);
+        if (null_fd >= 0) unlink(held);
+        else null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
         /* A high number: if the program closes descriptors it does not know, this one is
          * not handed out again for a file of its own. */
         int high = fcntl(null_fd, F_DUPFD, 200);
@@ -157,9 +186,9 @@ void rmsan_enter(resmgr_context_t *ctp) {
         got = ctp->info.msglen > 0 ? (size_t)ctp->info.msglen : 0;
     if (debug) {
         char line[160];
-        snprintf(line, sizeof line, "rmsan: rcvid %lld type %#x msglen %lld size %zu offset %zu max %zu\n",
+        snprintf(line, sizeof line, "rmsan: rcvid %lld type %#x msglen %lld size %zu offset %zu max %zu msg %p\n",
                  (long long)ctp->rcvid, ctp->msg ? ctp->msg->type : 0u, (long long)ctp->info.msglen,
-                 ctp->size, ctp->offset, max);
+                 ctp->size, ctp->offset, max, (void *)ctp->msg);
         say(line);
     }
     if (msg == NULL || got >= max) return;
@@ -173,6 +202,7 @@ void rmsan_enter(resmgr_context_t *ctp) {
 }
 
 void rmsan_leave(void) {
+    if (debug) say(tail.beg ? "rmsan: leave\n" : "rmsan: leave (nothing poisoned)\n");
     if (tail.beg == NULL) return;
     __asan_unpoison_memory_region(tail.beg, (size_t)(tail.end - tail.beg));
     if (null_fd >= 0 && __atomic_sub_fetch(&handling, 1, __ATOMIC_RELAXED) == 0 && log_file == NULL)

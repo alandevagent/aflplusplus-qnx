@@ -9,26 +9,30 @@ passing.
 ```sh
 ./afl-qnx vm start          # a QNX 8.0 QEMU machine (or name your own with --host)
 ./afl-qnx build             # AFL++ for QNX, once
-./afl-qnx fuzz ringdev      # build, fuzz on QNX, group, minimise, report
+./afl-qnx fuzz ringdev      # build, fuzz on QNX for 5 minutes, group, minimise, report
 ```
 
 ```text
 target   ringdev (ASan + rmsan) on qnxvm, QNX 8.0.0
-fuzzed   51 s, corpus of 202 inputs
-found    5 distinct findings in 19 saved inputs
+fuzzed   302 s, corpus of 147 inputs
+found    5 distinct findings in 27 saved inputs
    1. read past the received message (rmsan) in io_devctl (ringdev.c:146)
       reachable without root: yes
-      out/qnx-x86_64/report/ringdev/reproducers/01-read-past-the-received-message-rmsan.bin (4 bytes)
-   2. global-buffer-overflow, write in io_devctl (ringdev.c:169)
+      out/qnx-x86_64/report/ringdev/reproducers/01-read-past-the-received-message-rmsan.bin (3 bytes)
+   2. read past the received message (rmsan) in io_devctl (ringdev.c:169)
       reachable without root: yes
-   ...
+   3. heap-buffer-overflow, read in io_devctl (ringdev.c:169)
+      reachable without root: yes
+   4. heap-use-after-free, read in wake_waiters (ringdev.c:63)
+      reachable without root: yes
    5. negative-size-param in on_expire (ringdev.c:235)
-      reachable without root: not shown from outside
+      reachable without root: no
 report   out/qnx-x86_64/report/ringdev/index.html
 ```
 
-That is a real run (45 seconds of fuzzing) on the example driver in this repository, which
-has bugs planted on purpose. The exit status is 1 when something was found, and the report
+That is a real run (5 minutes, from the ten seeds in the repository) on the example driver
+in this repository, which has seven bugs planted on purpose; one reproducer path is shown
+here, the run prints one per finding. The exit status is 1 when something was found, and the report
 folder has an HTML page, a JUnit file for CI and a minimised reproducer per finding.
 
 ![What runs where](docs/architecture.svg)
@@ -49,7 +53,8 @@ folder has an HTML page, a JUnit file for CI and a minimised reproducer per find
   says whether it is reachable without root.
 - **One front-end**, [`afl-qnx`](afl-qnx) (Python 3, standard library only): it checks the
   setup and says what to fix, fuzzes, starts the fuzzer again if it stops early, replays
-  every saved input with ASan, groups them into distinct findings at source lines, minimises
+  every saved input with ASan, groups them into distinct findings (a kind of error at a source
+  line: one bug can give more than one, such as an rmsan read and then an overflow), minimises
   a reproducer for each with `afl-tmin` on the target, and writes HTML, JUnit and JSON.
 
 How resource managers break, and which tool finds each kind, is in
@@ -61,6 +66,11 @@ How resource managers break, and which tool finds each kind, is in
 - On QNX, drivers are ordinary processes that take requests as messages. That is what makes
   this possible: a driver can be fuzzed with coverage and ASan like any program, and rmsan
   can compare what a handler reads with what the kernel delivered.
+- QNX runs where a system must keep answering: cars, medical devices, industrial control.
+  There a driver that stops answering a client, or acts on bytes it was never sent, is a
+  fault even when nothing crashes. `afl-qnx` reports inputs after which a driver gives no
+  answer, and rmsan reports reads of bytes the client never sent; both run on the target,
+  with the real kernel, message passing and libraries.
 - Regulated markets that QNX serves ask for fuzz testing. The FDA's guidance
   [Cybersecurity in Medical Devices](https://www.fda.gov/media/119933/download) (February
   2026, page 26) asks manufacturers for evidence of fuzz testing as part of vulnerability
@@ -75,10 +85,10 @@ All results are about code we fuzzed, on our QEMU target; none is about QNX itse
 | Target | Result |
 |---|---|
 | `examples/records` (a parser with a planted one-byte overflow) | `heap-buffer-overflow, write in records_parse (records.c:29)` in a 60-second run |
-| `resmgr/example/ringdev` (a resource manager, 7 planted bugs) | a 5-minute campaign: 4 distinct findings, 2 of them reported only by rmsan; 3 reachable by a client without root, 1 needs a pulse and is not shown from outside. A 45-second run found two more (a global overflow and a use-after-free) |
+| `resmgr/example/ringdev` (a resource manager, 7 planted bugs) | the 5-minute run above: 5 distinct findings from 4 of the 7 bugs (3, 4, 5 and 6); bug 4 is reported only by rmsan. Four are reachable by a client without root; the pulse one (bug 5) is not, because on our target an ordinary user's `MsgSendPulse()` to the driver failed with `EPERM`. Other runs also found bugs 1 and 7; none found bug 2. `resmgr/test.sh` checks all seven |
 | `ringdev-fixed` (the same driver, corrected) | nothing in a 5-minute campaign |
 | [`dev-can-linux`](https://github.com/Deniz-Eren/dev-can-linux) (a third-party CAN driver for QNX, GPL-2.0), its own test suite under rmsan | no report. rmsan checked 105 messages, and for 80 of them watched bytes the client had not sent. The test results match the build without rmsan: the baud tests pass, and the io and raw tests fail in both builds in our setup, with virtual devices and no CAN hardware (`targets/dev-can-linux/check.sh`) |
-| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; a two-line fix is ready as a pull request ([`upstream/`](upstream)) |
+| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; fix sent as a pull request: DLT_PR_URL ([`upstream/`](upstream)) |
 | [Eclipse zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) | at release tag 1.5.0, a 5-minute campaign found an allocation whose size is taken from the input, in the locator decoder (`_z_locators_decode`), and crashes we have not yet characterised. None of the three saved inputs shows anything on current `main`, and a 10-minute campaign on `main` found nothing |
 | Open-source libraries that QNX has ported (`targets/`) | fuzzed; any findings go to the maintainers |
 

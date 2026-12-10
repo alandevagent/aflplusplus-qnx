@@ -101,7 +101,8 @@ This was built with Claude Code as the engineer at the keyboard, under rules we 
 - **The compiler wrapper describes the wrong machine:** `afl-cc` runs on the Linux host and
   had to recognise QNX's compilers itself.
 - **Persistent mode and threads:** with the dispatch thread alive when AFL++ stops the process
-  between inputs, the fuzzer lost track of it. The harness runs the thread only during an input.
+  between inputs, persistent mode did not work in our setup. The harness runs the thread only
+  during an input.
 - **A process cannot open its own path** unless `resmgr_attach()` gets `_RESMGR_FLAG_SELF`.
 - **ASan processes are large** (about 1.8 GB each in our setup), so cores are turned off and
   the VM needs 8 GB.
