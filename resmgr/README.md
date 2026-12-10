@@ -60,6 +60,16 @@ targets/ringdev/build.sh x86_64 && targets/ringdev-fixed/build.sh x86_64
 
 `ringdev` also runs on its own: `./ringdev &`, then `echo hello > /dev/ring; cat /dev/ring`.
 
+On our QEMU x86_64 target (QNX 8.0), two 10-minute ASan campaigns gave:
+
+| Build | Crashes | Found |
+|---|---|---|
+| `ringdev` | 22, first after 2 s | bug 3 (21 crashes: label overflow, and reading past the received message), bug 1 (1) |
+| `ringdev-fixed` | 0 | — |
+
+Bug 2 needs a write, a shrinking resize and a read in that order and was not reached in 10
+minutes.
+
 ## Two things that had to be solved on QNX
 
 - **The dispatch thread only lives during an input.** AFL++'s persistent mode stops the
