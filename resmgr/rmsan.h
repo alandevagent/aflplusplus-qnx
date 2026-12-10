@@ -26,7 +26,8 @@
  *
  * Without -fsanitize=address everything here compiles to nothing.
  * RMSAN_KEEP_GOING=1 reports every such read and carries on instead of stopping at the
- * first.
+ * first. RMSAN_LOG=<file> appends the reports to that file instead of writing them to
+ * stderr, for resource managers that run as daemons and have closed it.
  */
 #ifndef RMSAN_H
 #define RMSAN_H

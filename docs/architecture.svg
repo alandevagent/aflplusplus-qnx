@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+  <title>AFL++ for QNX: what runs where</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#48515c"/>
+    </marker>
+  </defs>
+  <rect width="960" height="470" fill="#ffffff"/>
+
+  <!-- host -->
+  <rect x="14" y="14" width="292" height="442" rx="10" fill="#f4f6f8" stroke="#c5ccd4"/>
+  <text x="30" y="40" font-weight="600" font-size="15" fill="#1c2024">Linux host with QNX SDP 8.0</text>
+
+  <rect x="30" y="58" width="260" height="62" rx="6" fill="#ffffff" stroke="#8a94a0"/>
+  <text x="44" y="82" font-weight="600" fill="#1c2024">afl-qnx</text>
+  <text x="44" y="102" fill="#48515c">vm · build · fuzz · report · resmgr-check</text>
+
+  <rect x="30" y="150" width="260" height="76" rx="6" fill="#ffffff" stroke="#8a94a0"/>
+  <text x="44" y="174" font-weight="600" fill="#1c2024">afl-qcc / afl-q++</text>
+  <text x="44" y="194" fill="#48515c">QNX's qcc + AFL++'s GCC plugin:</text>
+  <text x="44" y="212" fill="#48515c">coverage instrumentation, ASan</text>
+
+  <rect x="30" y="346" width="260" height="92" rx="6" fill="#ffffff" stroke="#8a94a0"/>
+  <text x="44" y="370" font-weight="600" fill="#1c2024">Report</text>
+  <text x="44" y="390" fill="#48515c">findings grouped by kind and source</text>
+  <text x="44" y="408" fill="#48515c">line, small reproducers,</text>
+  <text x="44" y="426" fill="#48515c">HTML for people, JUnit for CI</text>
+
+  <path d="M160 120V148" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <!-- target -->
+  <rect x="356" y="14" width="590" height="442" rx="10" fill="#eef4fb" stroke="#a9c1dc"/>
+  <text x="372" y="40" font-weight="600" font-size="15" fill="#1c2024">QNX 8.0 target (QEMU or a board), reached over ssh</text>
+
+  <rect x="372" y="58" width="172" height="76" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
+  <text x="386" y="82" font-weight="600" fill="#1c2024">afl-fuzz</text>
+  <text x="386" y="102" fill="#48515c">picks and mutates inputs,</text>
+  <text x="386" y="120" fill="#48515c">keeps those with new coverage</text>
+
+  <rect x="590" y="58" width="340" height="250" rx="8" fill="#ffffff" stroke="#6f8fb3"/>
+  <text x="604" y="82" font-weight="600" fill="#1c2024">The fuzzed process (one per fork)</text>
+
+  <rect x="604" y="96" width="312" height="44" rx="5" fill="#f4f6f8" stroke="#8a94a0"/>
+  <text x="616" y="115" font-weight="600" fill="#1c2024">rmfuzz, client thread</text>
+  <text x="616" y="132" fill="#48515c">input → open, write, devctl, _IO_MSG, pulses</text>
+
+  <rect x="604" y="166" width="312" height="30" rx="5" fill="#fff6dd" stroke="#c9a23a"/>
+  <text x="616" y="186" fill="#1c2024">QNX kernel message passing (MsgSend / MsgReceive)</text>
+
+  <rect x="604" y="222" width="312" height="72" rx="5" fill="#f4f6f8" stroke="#8a94a0"/>
+  <text x="616" y="241" font-weight="600" fill="#1c2024">dispatch thread</text>
+  <text x="616" y="259" fill="#b42318">rmsan: bytes the client did not send are off limits</text>
+  <text x="616" y="277" fill="#48515c">your resource manager's handlers, under ASan</text>
+
+  <path d="M760 140V164" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M760 196V220" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <path d="M544 84H588" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="549" y="76" font-size="11" fill="#48515c">input</text>
+  <path d="M588 116H546" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="547" y="132" font-size="11" fill="#48515c">coverage,</text>
+  <text x="547" y="145" font-size="11" fill="#48515c">crash</text>
+
+  <rect x="372" y="170" width="172" height="76" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
+  <text x="386" y="194" font-weight="600" fill="#1c2024">Libraries</text>
+  <text x="386" y="214" fill="#48515c">LLVMFuzzerTestOneInput</text>
+  <text x="386" y="232" fill="#48515c">harnesses run the same way</text>
+
+  <rect x="372" y="346" width="558" height="92" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
+  <text x="386" y="370" font-weight="600" fill="#1c2024">Without the fuzzer: afl-qnx resmgr-check</text>
+  <text x="386" y="390" fill="#48515c">A resource manager linked with rmsan (no source change) runs as usual while its</text>
+  <text x="386" y="408" fill="#48515c">ordinary clients and tests use it. A handler that reads past what a client sent</text>
+  <text x="386" y="426" fill="#48515c">is reported with the offset, the bytes sent and the source line.</text>
+
+  <!-- host <-> target -->
+  <path d="M290 188H370" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="298" y="180" font-size="11" fill="#48515c">scp</text>
+  <path d="M370 392H292" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="298" y="384" font-size="11" fill="#48515c">findings</text>
+  <path d="M290 88H370" stroke="#48515c" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="298" y="80" font-size="11" fill="#48515c">ssh</text>
+</svg>

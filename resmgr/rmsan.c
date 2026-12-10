@@ -25,6 +25,7 @@ static __thread int allowed_last; /* the last report was one we allowed */
 static int keep_going, debug;
 static int null_fd = -1; /* where ASan's reports go while a handler runs; -1: left alone */
 static int handling;     /* threads inside a handler */
+static const char *log_file; /* RMSAN_LOG: reports go to this file, not to stderr */
 static unsigned long reads;
 
 /* Reports must not end the program by themselves: writes into the buffer are allowed, and
@@ -36,8 +37,16 @@ static unsigned long reads;
  * silence, the write is not seen here, and what it wrote stays marked as not received.) */
 const char *__asan_default_options(void) { return "halt_on_error=0:suppress_equal_pcs=0"; }
 
+/* With RMSAN_LOG the file is opened for each piece of text: resource managers often run as
+ * daemons that have closed stderr and every other descriptor they did not open. */
 static void say(const char *text) {
-    if (write(STDERR_FILENO, text, strlen(text)) < 0) return;
+    int fd = STDERR_FILENO;
+    if (log_file != NULL) {
+        fd = open(log_file, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        if (fd < 0) return;
+    }
+    if (write(fd, text, strlen(text)) < 0) { /* nowhere to say so */ }
+    if (log_file != NULL) close(fd);
 }
 
 static void die(void) {
@@ -97,7 +106,8 @@ static void after_report(const char *report) {
         allowed_last = 1;
         return;
     }
-    if (null_fd >= 0 && __atomic_load_n(&handling, __ATOMIC_RELAXED) > 0) say(report);
+    if (log_file != NULL || (null_fd >= 0 && __atomic_load_n(&handling, __ATOMIC_RELAXED) > 0))
+        say(report);
     if (found && keep_going) {
         found = 0;
         return;
@@ -119,7 +129,21 @@ __attribute__((constructor)) static void rmsan_init(void) {
     debug = getenv("RMSAN_DEBUG") != NULL;
     /* With ASAN_OPTIONS=log_path=... the reports go to that file, allowed ones included. */
     const char *log = __sanitizer_get_report_path();
-    if (log == NULL || *log == '\0') null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (log == NULL || *log == '\0') {
+        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        /* A high number: if the program closes descriptors it does not know, this one is
+         * not handed out again for a file of its own. */
+        int high = fcntl(null_fd, F_DUPFD, 200);
+        if (high >= 0) {
+            close(null_fd);
+            null_fd = high;
+            fcntl(null_fd, F_SETFD, FD_CLOEXEC);
+        }
+        log_file = getenv("RMSAN_LOG");
+        if (log_file != NULL && *log_file == '\0') log_file = NULL;
+        /* With a log file, every report is printed by after_report(). */
+        if (log_file != NULL && null_fd >= 0) __sanitizer_set_report_fd((void *)(intptr_t)null_fd);
+    }
     __asan_set_error_report_callback(after_report);
     __sanitizer_set_death_callback(on_death);
 }
@@ -143,7 +167,7 @@ void rmsan_enter(resmgr_context_t *ctp) {
     tail.beg = msg + got;
     tail.end = msg + max;
     allowed_last = 0;
-    if (null_fd >= 0 && __atomic_fetch_add(&handling, 1, __ATOMIC_RELAXED) == 0)
+    if (null_fd >= 0 && __atomic_fetch_add(&handling, 1, __ATOMIC_RELAXED) == 0 && log_file == NULL)
         __sanitizer_set_report_fd((void *)(intptr_t)null_fd);
     __asan_poison_memory_region(tail.beg, max - got);
 }
@@ -151,7 +175,7 @@ void rmsan_enter(resmgr_context_t *ctp) {
 void rmsan_leave(void) {
     if (tail.beg == NULL) return;
     __asan_unpoison_memory_region(tail.beg, (size_t)(tail.end - tail.beg));
-    if (null_fd >= 0 && __atomic_sub_fetch(&handling, 1, __ATOMIC_RELAXED) == 0)
+    if (null_fd >= 0 && __atomic_sub_fetch(&handling, 1, __ATOMIC_RELAXED) == 0 && log_file == NULL)
         __sanitizer_set_report_fd((void *)(intptr_t)STDERR_FILENO);
     tail.msg = tail.beg = tail.end = NULL;
     allowed_last = 0;
@@ -204,6 +228,28 @@ static void fetchedv(const struct iovec *iov, size_t parts, ssize_t n) {
     }
 }
 
+/* resmgr_msg_again() makes the library read a parked client's message into this thread's
+ * buffer again and run its handler: from here on the buffer holds that message, so the
+ * bytes that count as sent are that client's. Found by running a real driver that parks
+ * its blocked readers this way; before, its own tests raised a false report. */
+static void refilled(resmgr_context_t *ctp, rcvid_t rcvid) {
+    if (tail.beg == NULL || (char *)ctp->msg != tail.msg) return;
+    struct _msg_info info;
+    size_t max = (size_t)(tail.end - tail.msg), got = max; /* not known: check nothing */
+    int known = MsgInfo(rcvid, &info) != -1;
+    if (known && info.srcmsglen >= 0 && (size_t)info.srcmsglen < max) got = (size_t)info.srcmsglen;
+    if (debug) {
+        char line[120];
+        snprintf(line, sizeof line, "rmsan: msg_again rcvid %lld known %d srcmsglen %lld msglen %lld\n",
+                 (long long)rcvid, known, known ? (long long)info.srcmsglen : -1LL,
+                 known ? (long long)info.msglen : -1LL);
+        say(line);
+    }
+    __asan_unpoison_memory_region(tail.beg, (size_t)(tail.end - tail.beg));
+    tail.beg = tail.msg + got;
+    __asan_poison_memory_region(tail.beg, (size_t)(tail.end - tail.beg));
+}
+
 #else /* no AddressSanitizer: nothing to check with */
 
 void rmsan_enter(resmgr_context_t *ctp) { (void)ctp; }
@@ -212,6 +258,7 @@ unsigned long rmsan_reads(void) { return 0; }
 #define fetched(into, n) ((void)0)
 #define fetchedv(iov, parts, n) ((void)0)
 #define written(at, n) ((void)0)
+#define refilled(ctp, rcvid) ((void)0)
 
 #endif
 
@@ -257,4 +304,10 @@ void *__real_memset(void *to, int byte, size_t n);
 void *__wrap_memset(void *to, int byte, size_t n) {
     written(to, n);
     return __real_memset(to, byte, n);
+}
+
+int __real_resmgr_msg_again(resmgr_context_t *ctp, rcvid_t rcvid);
+int __wrap_resmgr_msg_again(resmgr_context_t *ctp, rcvid_t rcvid) {
+    refilled(ctp, rcvid);
+    return __real_resmgr_msg_again(ctp, rcvid);
 }

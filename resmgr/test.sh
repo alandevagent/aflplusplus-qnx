@@ -71,6 +71,7 @@ serve rmsan-short ringdev.rmsan short
 serve asan-short ringdev.asan short
 serve fixed-short fixed/ringdev.rmsan short
 serve fixed-normal fixed/ringdev.rmsan normal
+export RMSAN_LOG=out/rmsan-log.file; serve rmsan-log ringdev.rmsan short; unset RMSAN_LOG
 true"
 scp -q -r "$HOST:$REMOTE/out" "$TMP/"
 O=$TMP/out
@@ -93,6 +94,7 @@ check "bug 4 does not crash a build without rmsan" grep -q rc=0 "$O/plain-4"
 check "standalone: ordinary use raises nothing" eval "[ ! -s $O/rmsan-normal.server ] && grep -q alive $O/rmsan-normal.client"
 check "standalone: ordinary use works" eval "! grep -q -E ' -1 |Invalid|Bad' $O/rmsan-normal.client && grep -q 'length 5' $O/rmsan-normal.client"
 check "standalone: a short message is reported by rmsan" grep -q '^rmsan: read of 4 byte' "$O/rmsan-short.server"
+check "standalone: with RMSAN_LOG the report is in that file, not on stderr" eval "grep -q '^rmsan: read of 4 byte' $O/rmsan-log.file && grep -q use-after-poison $O/rmsan-log.file && [ ! -s $O/rmsan-log.server ]"
 check "standalone: ASan alone says nothing about it" eval "[ ! -s $O/asan-short.server ] && grep -q alive $O/asan-short.client"
 check "standalone: the corrected driver refuses it" eval "[ ! -s $O/fixed-short.server ] && grep -q 'Invalid argument' $O/fixed-short.client"
 check "standalone: the corrected driver, ordinary use" eval "[ ! -s $O/fixed-normal.server ] && grep -q alive $O/fixed-normal.client"
