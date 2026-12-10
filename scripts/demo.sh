@@ -8,6 +8,9 @@ set -u
 HOST=${1:-qnxvm}
 cd "$(dirname "$0")/.."
 T=out/qnx-x86_64/targets
+if [ -z "${QNX_HOST:-}" ]; then  # the driver build below needs the SDK, as afl-qnx finds it
+  source "${QNX_SDP:-$HOME/qnx800}/qnxsdp-env.sh" > /dev/null || { echo "QNX SDP not found: set QNX_SDP"; exit 1; }
+fi
 step() { printf '\n\033[1m# %s\033[0m\n' "$1"; }
 show() { printf '\033[36m$ %s\033[0m\n' "$*"; "$@"; echo "(exit status $?)"; sleep "${DEMO_PAUSE:-2}"; }
 
