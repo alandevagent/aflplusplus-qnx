@@ -2,7 +2,20 @@
 
 Coverage-guided fuzzing on a QNX 8.0 target with [AFL++](https://github.com/AFLplusplus/AFLplusplus),
 a widely used open-source fuzzer. Programs are compiled and instrumented on the host with QNX's
-own `qcc`; `afl-fuzz` runs on the QNX target.
+own `qcc`; `afl-fuzz` runs on the QNX target, so the code is tested with QNX's libc, kernel and
+message passing, with AddressSanitizer.
+
+- **Fuzz C/C++ libraries** with libFuzzer-style harnesses (`LLVMFuzzerTestOneInput`), as used
+  by OSS-Fuzz: they build unchanged with `afl-qcc -fsanitize=fuzzer`.
+- **Fuzz resource managers** (QNX drivers and services) through real `open`/`read`/`write`/
+  `devctl` messages, with coverage of their handlers: [`resmgr/`](resmgr).
+- **Triage** crashes into distinct bugs with source lines: [`triage.sh`](triage.sh), or
+  [`qtk fuzz`](https://github.com/alanahmet/qtk) in one command with JUnit output for CI.
+- **Learn it** in a codelab: [docs/codelab/](docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md).
+
+Before this port, AFL++ had no QNX support (v5.03c's source does not mention QNX). Fuzz
+testing is one of the test methods automotive cybersecurity work (ISO/SAE 21434) calls for;
+this port lets it run on QNX itself.
 
 This repository is not a fork. It holds six small patches against AFL++
 [v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
@@ -14,12 +27,34 @@ applies them and builds everything.
 | | x86_64 | aarch64le |
 |---|---|---|
 | Builds (fuzzer, tools, GCC plugin, runtime) | yes | yes |
-| Runs on a QNX 8.0 target | yes, QEMU | not tested yet |
+| Runs on a QNX 8.0 target | yes, QEMU | not tested yet (no aarch64 target) |
 | AFL++'s own checks on the target | 18 passed, 0 failed, 2 skipped | — |
 
 Tested on QNX SDP 8.0 (QNX 8.0.0 target image for QEMU x86_64, made with `mkqnximage`),
 toolchain `qcc` with GCC 12.2.0 (`gcc_ntox86_64`), built on Ubuntu 24.04 (WSL).
 The check results are in [docs/test-results.md](docs/test-results.md).
+
+What it found, on our QEMU target (all about code we fuzzed, none about QNX itself):
+
+| Target | Result |
+|---|---|
+| `examples/records` (planted one-byte heap overflow) | found under ASan in under a second, at `records.c:29` |
+| `resmgr/example/ringdev` (resource manager, 3 planted bugs) | 2 of 3 found in a 10-minute ASan run; the fixed build stayed clean in a 10-minute campaign |
+| Open-source libraries that QNX has ported (`targets/`) | fuzzed; any findings go to the maintainers |
+
+## Where the QNX-specific parts are
+
+- [`patches/`](patches): what AFL++ needed for QNX (build with `qcc`, no SysV shared memory,
+  QNX's compilers in `afl-cc`, sanitizer runtimes, a fork retry), each explained
+  [below](#what-the-patches-change).
+- [`resmgr/rmfuzz.c`](resmgr/rmfuzz.c): a harness that runs a resource manager inside the
+  fuzzed process and drives it through the kernel's message passing; its README covers
+  `_RESMGR_FLAG_SELF` and why the dispatch thread lives only during each input.
+- [`targets/common.sh`](targets/common.sh), [`run-target.sh`](run-target.sh),
+  [`triage.sh`](triage.sh): ASan on QNX (`on -ad`, the SDK's `libasan` copied over, no core
+  dumps from 1.8 GB ASan processes), cores from QNX's `dumper` read with the SDK's `gdb`.
+- [`tests/upstream-checks.sh`](tests/upstream-checks.sh): AFL++'s own checks, compiled on the
+  host and run on the target.
 
 ## Build
 
