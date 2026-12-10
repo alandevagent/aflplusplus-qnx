@@ -391,8 +391,19 @@ def read_report(build, binary, text):
         if HARNESS.match(func) or "aflpp_driver" in path or path.endswith(("rmsan.c", "rmsan_hook.c")):
             continue
         frames.append({"function": func, "file": path, "line": line})
+    # Not every crash comes with a sanitizer report: a failed assert() prints its own line,
+    # and ASan stops with a CHECK when it cannot map a huge allocation.
+    asserted = re.search(r"^In function (\S+) -- (\S+):(\d+) (.*?) -- assertion failed", text, re.M)
+    unmapped = re.search(r"ERROR: AddressSanitizer failed to allocate (0x[0-9a-f]+) \((\d+)\) bytes", text)
+    if asserted and not kind:
+        func, path, line, cond = asserted.groups()
+        frames = [{"function": func, "file": path, "line": int(line)}]
+        return {"kind": "assertion failed", "detail": cond, "frames": frames}
     if rmsan:
         name = "read past the received message (rmsan)"
+    elif unmapped:
+        name = "allocation too large to map"
+        return {"kind": name, "detail": f"ASan could not map {int(unmapped.group(2)):,} bytes", "frames": frames[:6]}
     elif kind:
         name = kind.group(1) + (f", {access.group(1).lower()}" if access else "")
     else:
