@@ -1,0 +1,46 @@
+From 8fa9518206c579b681a88c37311de6605c17ff20 Mon Sep 17 00:00:00 2001
+From: alanahmet <cs.ahmetyusufalan@gmail.com>
+Date: Thu, 10 Dec 2026 01:31:41 +0300
+Subject: [PATCH] afl-tmin, afl-analyze: do not unlink(NULL) at exit
+
+afl-tmin frees out_file and sets it to NULL at the end of main() but
+leaves remove_out_file set, so its atexit handler calls unlink(NULL).
+afl-analyze's handler does the same when it exits before out_file is
+set (e.g. on a usage error). unlink(NULL) is undefined
+behaviour and faulted on our QNX 8.0 target: afl-tmin ended with
+SIGSEGV (and left a core) after every successful run. Found while
+porting AFL++ to QNX 8.0.
+---
+ src/afl-analyze.c | 2 +-
+ src/afl-tmin.c    | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/afl-analyze.c b/src/afl-analyze.c
+index f7e1325b..4d272f98 100644
+--- a/src/afl-analyze.c
++++ b/src/afl-analyze.c
+@@ -170,7 +170,7 @@ static inline u8 anything_set(void) {
+ 
+ static void at_exit_handler(void) {
+ 
+-  unlink(fsrv.out_file);                                   /* Ignore errors */
++  if (fsrv.out_file) unlink(fsrv.out_file);                /* Ignore errors */
+   afl_shm_deinit_all();
+ 
+ }
+diff --git a/src/afl-tmin.c b/src/afl-tmin.c
+index f438d941..807556cc 100644
+--- a/src/afl-tmin.c
++++ b/src/afl-tmin.c
+@@ -297,7 +297,7 @@ static void at_exit_handler(void) {
+   }
+ 
+   afl_fsrv_killall();
+-  if (remove_out_file) unlink(out_file);
++  if (remove_out_file && out_file) unlink(out_file);
+ 
+   if (afl) {
+ 
+-- 
+2.43.0
+

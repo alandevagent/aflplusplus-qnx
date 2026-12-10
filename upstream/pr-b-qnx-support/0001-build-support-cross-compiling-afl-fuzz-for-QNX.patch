@@ -1,0 +1,38 @@
+From 51cbb101f1090d4f9e20474b5f1f99172f6481a1 Mon Sep 17 00:00:00 2001
+From: alanahmet <cs.ahmetyusufalan@gmail.com>
+Date: Thu, 10 Dec 2026 01:23:11 +0300
+Subject: [PATCH 1/5] build: support cross-compiling afl-fuzz for QNX
+
+QNX is always cross-compiled from a Linux or Windows host, so the target
+is selected with SYS=QNX on the make command line, e.g.
+
+  make SYS=QNX ARCH=x86_64 CC="qcc -Vgcc_ntox86_64" AFL_NO_X86=1 NO_PYTHON=1
+
+QNX has no SysV shared memory, so use the mmap (shm_open) implementation,
+and link libsocket for the statsd code.
+---
+ GNUmakefile | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/GNUmakefile b/GNUmakefile
+index 4375a59e..7cbe7aeb 100644
+--- a/GNUmakefile
++++ b/GNUmakefile
+@@ -214,6 +214,14 @@ ifeq "$(SYS)" "Haiku"
+   #SPECIAL_PERFORMANCE += -DUSEMMAP=1
+ endif
+ 
++# QNX is always cross-compiled: pass SYS=QNX ARCH=<cpu> CC="qcc -V<variant>".
++# It has no SysV shared memory; sockets live in libsocket.
++ifeq "$(SYS)" "QNX"
++  SHMAT_OK=0
++  override CFLAGS  += -DUSEMMAP=1 -D_QNX_SOURCE
++  override LDFLAGS += -lsocket
++endif
++
+ AFL_FUZZ_FILES = $(wildcard src/afl-fuzz*.c) src/afl-main.c
+ 
+ ifneq "$(shell command -v python3m 2>/dev/null)" ""
+-- 
+2.43.0
+

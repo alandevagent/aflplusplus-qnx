@@ -1,0 +1,38 @@
+From abd27fabcfa6456c9d67f05463b40c9c9676e8ae Mon Sep 17 00:00:00 2001
+From: alanahmet <cs.ahmetyusufalan@gmail.com>
+Date: Thu, 10 Dec 2026 01:40:21 +0300
+Subject: [PATCH 4/5] afl-cc: link the sanitizer runtimes for QNX
+
+QNX's qcc compiles -fsanitize=address/undefined but does not link
+libasan/libubsan; add them when AFL_USE_ASAN/AFL_USE_UBSAN (or the
+flags) are used and the target is QNX.
+---
+ src/afl-cc.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/afl-cc.c b/src/afl-cc.c
+index b5a4cd47..9c3c2e18 100644
+--- a/src/afl-cc.c
++++ b/src/afl-cc.c
+@@ -2551,6 +2551,18 @@ void add_runtime(aflcc_state_t *aflcc) {
+       insert_param(aflcc, "-ldl");
+   #endif
+ 
++    /* QNX's qcc compiles for -fsanitize=... but does not link the sanitizer
++       runtimes itself. */
++    if (aflcc->target_qnx && !aflcc->shared_linking &&
++        !aflcc->partial_linking) {
++
++      if (aflcc->have_asan || getenv("AFL_USE_ASAN"))
++        insert_param(aflcc, "-lasan");
++      if (aflcc->have_ubsan || getenv("AFL_USE_UBSAN"))
++        insert_param(aflcc, "-lubsan");
++
++    }
++
+   #if !defined(__APPLE__) && !defined(__sun)
+     if (!aflcc->shared_linking && !aflcc->partial_linking)
+       insert_object(aflcc, "dynamic_list.txt", "-Wl,--dynamic-list=%s", 0);
+-- 
+2.43.0
+
