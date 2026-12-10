@@ -36,6 +36,13 @@
  * more of its message than the client sent is reported. Operations 8 to 10 are how the
  * fuzzer gets there.
  *
+ * Replay from outside: with RMFUZZ_REPLAY=<path> the same program is only a client. It
+ * sends an input's operations to a resource manager that was started in the normal way and
+ * is registered at <path>, as whatever user runs it. That answers who can reach a finding:
+ * in the fuzzing process the client is root, so every permission check passes. Pulses are
+ * left out (operation 14): only the driver's own timers and interrupt sources send those.
+ * It ends with status 77 if <path> cannot be opened.
+ *
  * Link with the flags in rmsan.ldflags and -Wl,--wrap=pulse_attach.
  */
 #include <errno.h>
@@ -60,10 +67,14 @@
 #define MAX_LEN 0xffff
 #define MAX_PULSES 32
 #define CALL_TIMEOUT_NS (10 * 1000000ULL)
+#define REPLAY_TIMEOUT_NS (100 * 1000000ULL) /* the driver is another process then */
+#define REPLAY_NO_OPEN 77
 
-static char path[64];
+static char path[256];
 static uint8_t buf[MAX_LEN + 1], reply[4096];
 static int debug;
+static int external; /* RMFUZZ_REPLAY: the driver is another process */
+static int skipped_pulses;
 
 static int pulses[MAX_PULSES]; /* the pulse codes the driver attached */
 static size_t npulses;
@@ -73,7 +84,7 @@ static sem_t synced;
 
 /* The next call that waits for the driver gives up after CALL_TIMEOUT_NS. */
 static void arm_timeout(void) {
-    uint64_t ns = CALL_TIMEOUT_NS;
+    uint64_t ns = external ? REPLAY_TIMEOUT_NS : CALL_TIMEOUT_NS;
     TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &ns, NULL);
 }
 
@@ -175,6 +186,12 @@ static int set_nonblock(int fd, int on) {
  * path registration belongs to that process. */
 static void start(void) {
     debug = getenv("RMFUZZ_DEBUG") != NULL;
+    const char *replay = getenv("RMFUZZ_REPLAY");
+    if (replay != NULL && replay[0] != '\0') {
+        external = 1;
+        snprintf(path, sizeof path, "%s", replay);
+        return;
+    }
     STEP("dispatch_create");
     dispatch_t *dpp = dispatch_create();
     if (dpp == NULL) {
@@ -237,8 +254,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         start();
         started = 1;
     }
-    if (rmfuzz_target.reset) rmfuzz_target.reset();
-    serve_start();
+    if (!external) {
+        if (rmfuzz_target.reset) rmfuzz_target.reset();
+        serve_start();
+    }
 
     int fds[NFDS];
     for (int i = 0; i < NFDS; i++) fds[i] = -1;
@@ -246,6 +265,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (debug) fprintf(stderr, "rmfuzz: open %s = %d (%s)\n", path, fds[0], fds[0] < 0 ? strerror(errno) : "ok");
     static int opened;
     if (fds[0] >= 0) opened = 1;
+    if (external && fds[0] < 0) {
+        fprintf(stderr, "rmfuzz: replay: cannot open %s: %s\n", path, strerror(errno));
+        _exit(REPLAY_NO_OPEN);
+    }
     if (!opened) {
         /* Every input would test nothing; stop at the first one instead. */
         fprintf(stderr, "rmfuzz: cannot open %s: %s (does attach pass flags to resmgr_attach?)\n",
@@ -338,6 +361,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         case 14: {
             unsigned index = take(&r, 1);
             long value = (long)take(&r, 4);
+            if (external) skipped_pulses++;
             if (npulses > 0 && side != -1) {
                 TRACE(MsgSendPulse(side, -1, pulses[index % npulses], value), "pulse %d value %ld",
                       pulses[index % npulses], value);
@@ -360,6 +384,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
     for (int i = 0; i < NFDS; i++)
         if (fds[i] >= 0) close(fds[i]);
+    if (external) {
+        fprintf(stderr, "rmfuzz: replay: sent to %s as uid %d, %d pulse(s) left out\n", path, (int)geteuid(),
+                skipped_pulses);
+        return 0;
+    }
     drain();
     serve_stop();
     return 0;

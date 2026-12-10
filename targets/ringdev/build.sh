@@ -25,6 +25,10 @@ ASAN=(-O1 -fsanitize=address -fsanitize-recover=address "$ROOT/targets/asan-tsd-
   $(cat "$R/rmsan.ldflags" "$R/rmsan-hook.ldflags") -o "$OUT/ringdev.rmsan"
 "${QCC[@]}" -O2 "$R/example/ringclient.c" -o "$OUT/ringclient"
 
+# How afl-qnx starts the driver on its own, to send findings to it from outside as an
+# ordinary user ({path} is where it registers)
+echo 'ringdev.rmsan {path}' > "$OUT/standalone"
+
 # rmsan needs ASan to carry on after a report it allows; run-target.sh adds this for afl-fuzz
 echo halt_on_error=0 > "$OUT/asan-options"
 

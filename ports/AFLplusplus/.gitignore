@@ -1,0 +1,3 @@
+# Build output inside the architecture folders
+nto-*/*
+!nto-*/Makefile

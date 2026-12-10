@@ -26,8 +26,9 @@ resource manager's own handlers, so AFL++ sees their coverage and ASan checks th
 3. Build `rmfuzz.c` as the harness, with `rmsan.c` and your resource manager's sources,
    using `afl-qcc -fsanitize=fuzzer -fsanitize-recover=address` (with `AFL_USE_ASAN=1` for
    an ASan build) and the linker flags in `rmsan.ldflags` plus `-Wl,--wrap=pulse_attach`.
-4. Run afl-fuzz with `halt_on_error=0` in `ASAN_OPTIONS` (`run-target.sh` does, for targets
-   with an `asan-options` file): rmsan needs ASan to carry on after a write it allows.
+4. Run afl-fuzz with `halt_on_error=0` in `ASAN_OPTIONS`: rmsan needs ASan to carry on after
+   a write it allows. `afl-qnx fuzz <target>` does, for targets whose build writes an
+   `asan-options` file, and then groups, minimises and reports what was found.
 
 The example [example/fuzz_ringdev.c](example/fuzz_ringdev.c) is all of step 2 for the
 example resource manager, and [targets/ringdev/build.sh](../targets/ringdev/build.sh) is
@@ -91,6 +92,26 @@ does the run on the target and groups what was reported.
 What it covers and what it does not is in
 [docs/resmgr-bug-classes.md](../docs/resmgr-bug-classes.md).
 
+## Who can reach a finding
+
+In the fuzzing process the client is root, so every permission check a driver makes passes.
+Whether a finding needs root or is open to any user is the first thing the driver's owner
+will ask. With `RMFUZZ_REPLAY=<path>` the same fuzz program is only a client: it sends an
+input's operations to a driver that was started in the normal way and is registered at
+`<path>`, as whatever user runs it:
+
+```sh
+on -ad ./ringdev.rmsan /dev/ring &                                   # the driver, as root
+RMFUZZ_REPLAY=/dev/ring on -u qnxuser ./fuzz_ringdev.plain finding.bin   # the input, as a user
+```
+
+`afl-qnx fuzz` does this for every finding of a target whose build writes a `standalone`
+file (how to start the driver on its own), once as root and once as an ordinary user. The
+report then says, for each finding, **reachable without root**: *yes*, *no* (shown only when
+root sends it, or the user cannot open the device) or *not shown from outside*. Pulses are
+left out of such a replay, because only a driver's own timers and interrupt sources send
+them; a finding that needs one is *not shown from outside*.
+
 ## The example: ringdev
 
 [example/ringdev.c](example/ringdev.c) is a small resource manager that stores what is
@@ -111,12 +132,10 @@ an optional timer drops old bytes. It has seven bugs on purpose, one for each wa
 `-DRINGDEV_FIXED` builds the corrected code (`targets/ringdev-fixed`).
 
 ```sh
+./afl-qnx fuzz ringdev               # 5 minutes, then the report; exit status 1: findings
+./afl-qnx fuzz ringdev-fixed         # the corrected driver; exit status 0
 source ~/qnx800/qnxsdp-env.sh
-resmgr/test.sh qnxvm                 # every bug reported, corrected driver clean: 2 minutes
-./run-target.sh ringdev qnxvm 300 asan
-./triage.sh ringdev qnxvm out/qnx-x86_64/results/ringdev-asan/crashes asan
-RINGDEV_FIXED=1 RINGDEV_NAME=ringdev-fixed targets/ringdev/build.sh x86_64
-./run-target.sh ringdev-fixed qnxvm 300 asan
+resmgr/test.sh qnxvm                 # one input per bug: all reported, corrected driver clean
 ```
 
 `ringdev` also runs on its own: `./ringdev &`, then `echo hello > /dev/ring; cat /dev/ring`,

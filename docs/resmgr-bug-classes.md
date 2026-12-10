@@ -55,7 +55,10 @@ It works in two ways:
 Said plainly, so nobody relies on this for more than it does:
 
 - **Permission checks**, abilities and security policies. Every rmfuzz operation runs as
-  root inside the resource manager's own process, so a missing check is not seen.
+  root inside the resource manager's own process, so a missing check is not seen. The other
+  direction is covered: each finding is sent again from outside as an ordinary user, and the
+  report says whether it is reachable without root
+  ([resmgr/README.md](../resmgr/README.md#who-can-reach-a-finding)).
 - **Directory and mount managers**: `readdir`, `link`, `rename`, `mknod`, `mount`.
 - **Combine messages.** rmfuzz sends single messages. For a combined message rmsan treats
   everything the client sent as received, so one part reading into the next is not reported.

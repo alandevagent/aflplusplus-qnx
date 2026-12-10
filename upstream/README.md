@@ -78,3 +78,28 @@ Before opening it, replace `REPO_URL` in `pr-dlt.md` with this repository's addr
 How it was tested (2026-12-10): the fuzzer reported the read at `dlt_common.c:5460` on
 `master`; with the patch, all inputs it had saved run clean under AddressSanitizer on the QNX
 target.
+
+## qnx-ports/build-files
+
+`../ports/AFLplusplus/` with `pr-build-files.md`: build files for AFL++ in the layout of
+[qnx-ports/build-files](https://github.com/qnx-ports/build-files), offered as a **draft** pull
+request because AFL++ itself needs the patches above first.
+
+```sh
+git clone https://github.com/<you>/build-files && cd build-files
+git switch -c aflplusplus
+cp -r /path/to/aflplusplus-qnx/ports/AFLplusplus ports/
+git add ports/AFLplusplus && git commit -m "AFLplusplus: build files for QNX 8.0"
+git push -u origin aflplusplus
+gh pr create --draft --repo qnx-ports/build-files --head <you>:aflplusplus \
+  --title "AFLplusplus: build files for QNX 8.0" --body-file /path/to/pr-build-files.md
+```
+
+Before opening it, replace `A_NUMBER` and `B_NUMBER` in `pr-build-files.md` with the AFL++
+pull requests' numbers and `REPO_URL` with this repository's address, and in the copied
+`ports/AFLplusplus/README.md` replace the `../../` links (they point into this repository)
+with its address.
+
+How it was tested (2026-12-10): `make -C ports/AFLplusplus install` with a staging
+`INSTALL_ROOT_nto` built both CPUs in a workspace laid out as the README says; `afl-qcc` from
+each `host/` folder compiled a program for its CPU.

@@ -1,0 +1,862 @@
+#!/usr/bin/env python3
+"""afl-qnx: fuzz code on a QNX target with AFL++, from one command to a report.
+
+  afl-qnx vm start|stop|status          a QNX 8.0 QEMU machine to fuzz on
+  afl-qnx build                         AFL++ for QNX (once)
+  afl-qnx fuzz <target> [--time N]      build, fuzz on the target, group what was found,
+                                        write an HTML and a JUnit report; exit 1 on findings
+  afl-qnx report <target>               write the report again from the last run
+  afl-qnx replay <target> <file>...     run saved inputs through the target's ASan build on
+                                        QNX: is a finding still there after a fix?
+  afl-qnx resmgr-link --cflags|--libs   flags that link rmsan's message-bounds check into a
+                                        resource manager, with no change to its source
+  afl-qnx resmgr-check <program> ...    run such a resource manager on the target while its
+                                        clients use it; report what rmsan and ASan saw
+
+A target is a directory in targets/ with a build.sh; `afl-qnx fuzz` alone lists them.
+Run on the Linux host that has QNX SDP 8.0; the QNX machine is reached over ssh.
+Python 3.9+, standard library only.
+"""
+import argparse
+import html
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+ROOT = Path(__file__).resolve().parent
+TIMEOUT_MS = 2000  # per input; an ASan fork server sometimes has to retry fork()
+MAX_SESSIONS = 6   # afl-fuzz is started again this often if it stops before its time
+# afl-fuzz's own ASan options, needed when a target adds one of its own (asan-options)
+AFL_ASAN_OPTIONS = (
+    "abort_on_error=1:symbolize=0:detect_leaks=0:malloc_context_size=0:allocator_may_return_null=1:"
+    "handle_segv=0:handle_sigbus=0:handle_abort=0:handle_sigfpe=0:handle_sigill=0:"
+    "detect_odr_violation=0:detect_stack_use_after_return=0:check_initialization_order=0"
+)
+REPLAY_ASAN_OPTIONS = "symbolize=0:detect_leaks=0:abort_on_error=0"
+REPLAY_SECONDS = 20          # one saved input, replayed alone
+REPLAY_TIMEOUT_STATUS = 124  # what the target's `timeout` exits with when the time ran out
+RMSAN_CFLAGS = ["-fsanitize=address", "-fsanitize-recover=address"]
+# Frames that are the harness, not the code under test
+HARNESS = re.compile(
+    r"^(LLVMFuzzerTestOneInput|LLVMFuzzerRunDriver|ExecuteFilesOnyByOne|main|_start|abort|__assert.*|"
+    r"SignalKill|__wrap_\w+)$"
+)
+REPORT_START = re.compile(r"(?m)^(?:rmsan: read[^\n]*\n)?(?:=+\n)?==\d+==ERROR: AddressSanitizer")
+
+
+class Problem(Exception):
+    """Something the user has to fix; printed as one line."""
+
+
+def say(text=""):
+    print(text, flush=True)
+
+
+def run(cmd, check=True, timeout=None):
+    done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+    if check and done.returncode != 0:
+        tail = ((done.stderr or "") + (done.stdout or "")).strip().splitlines()[-3:]
+        raise Problem(f"{' '.join(map(str, cmd[:2]))} ... failed: " + " | ".join(tail))
+    return done
+
+
+def load_sdk():
+    """The QNX SDP environment, sourced for the user when it is not already."""
+    if os.environ.get("QNX_TARGET") and os.environ.get("QNX_HOST"):
+        return
+    script = Path(os.environ.get("QNX_SDP", str(Path.home() / "qnx800"))) / "qnxsdp-env.sh"
+    if not script.is_file():
+        raise Problem(f"QNX SDP not found: source qnxsdp-env.sh first, or set QNX_SDP (looked for {script})")
+    out = subprocess.run(["bash", "-c", f"source {shlex.quote(str(script))} >/dev/null && env -0"],
+                         capture_output=True, check=True).stdout
+    for item in out.split(b"\0"):
+        key, _, value = item.decode(errors="replace").partition("=")
+        if key:
+            os.environ[key] = value
+
+
+class Target:
+    """The QNX machine, over ssh."""
+
+    def __init__(self, host):
+        self.host = host
+
+    def sh(self, script, check=True, timeout=None):
+        """Runs a shell script on the target; returns its output ("" if it ran out of time)."""
+        try:
+            done = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, "sh -s"], input=script,
+                                  capture_output=True, text=True, errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return ""
+        if check and done.returncode != 0:
+            raise Problem(f"on {self.host}: " + " | ".join((done.stderr + done.stdout).strip().splitlines()[-3:]))
+        return done.stdout
+
+    def push(self, files, to):
+        if files:
+            run(["scp", "-q", *map(str, files), f"{self.host}:{to}/"])
+
+    def pull(self, remote, local):
+        return run(["scp", "-q", "-r", f"{self.host}:{remote}", str(local)], check=False).returncode == 0
+
+
+class Build:
+    """Where things are for one CPU variant and one target."""
+
+    def __init__(self, variant, name=None):
+        self.variant = variant
+        self.out = ROOT / "out" / f"qnx-{variant}"
+        self.afl_host = self.out / "host" / "bin"
+        self.afl_target = self.out / "target" / "bin"
+        self.name = name
+        if name:
+            self.dir = self.out / "targets" / name
+            self.results = self.out / "results" / name
+            self.report = self.out / "report" / name
+            self.corpus = self.out / "corpus" / name
+
+    @property
+    def libasan(self):
+        return Path(os.environ["QNX_TARGET"]) / self.variant / "lib" / "libasan.so.8"
+
+    @property
+    def addr2line(self):
+        return f"nto{self.variant[:-2] if self.variant.endswith('le') else self.variant}-addr2line"
+
+    def binary(self, plain=False):
+        found = sorted(p for p in self.dir.glob("fuzz_*") if p.suffix != ".plain")
+        if not found:
+            raise Problem(f"no fuzz_* program in {self.dir}: the target's build.sh did not make one")
+        return found[0].with_name(found[0].name + ".plain") if plain else found[0]
+
+    def asan_extra(self):
+        f = self.dir / "asan-options"
+        return f.read_text().strip() if f.is_file() else ""
+
+
+def target_names():
+    # (a target with a check.sh is checked with its own clients, not fuzzed)
+    return sorted(p.parent.name for p in (ROOT / "targets").glob("*/build.sh")
+                  if not (p.parent / "check.sh").exists())
+
+
+def resolve_target(given):
+    name = Path(given.rstrip("/")).name
+    if not (ROOT / "targets" / name / "build.sh").is_file():
+        raise Problem(f"no target '{given}'. Targets: " + ", ".join(target_names()))
+    return name
+
+
+# ---------------------------------------------------------------- checks before a run
+
+def preflight(build, target, asan, need_afl=True):
+    """Checks the setup and says what to fix. Returns facts about the target for the report."""
+    if need_afl and not ((build.afl_host / "afl-qcc").exists() and (build.afl_target / "afl-fuzz").exists()):
+        raise Problem("AFL++ for QNX is not built yet: run  ./afl-qnx build")
+    try:
+        uname = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", target.host, "uname -sr"],
+                    timeout=20).stdout.strip()
+    except (Problem, subprocess.TimeoutExpired):
+        raise Problem(f"cannot reach '{target.host}' over ssh: start the machine with  ./afl-qnx vm start, "
+                      "or name yours with --host") from None
+    if not uname.startswith("QNX"):
+        raise Problem(f"'{target.host}' runs {uname or 'something else'}, not QNX")
+    info = target.sh("pidin info | head -1; pidin -F '%N' | grep -c afl-fuzz; id -u")
+    lines = info.strip().splitlines()
+    mem = re.search(r"FreeMem:(\d+)MB/(\d+)MB", info)
+    if not lines or lines[-1] != "0":
+        raise Problem(f"log in to '{target.host}' as root: the fuzzer starts programs with 'on', and "
+                      "resource managers register paths")
+    if len(lines) >= 2 and lines[-2].isdigit() and int(lines[-2]) > 0:
+        raise Problem(f"an afl-fuzz is already running on '{target.host}': wait for it or stop it "
+                      "(ASan campaigns need the memory to themselves)")
+    if asan:
+        if not build.libasan.is_file():
+            raise Problem(f"the SDP has no {build.libasan}")
+        if mem and int(mem.group(2)) < 6000:
+            raise Problem(f"'{target.host}' has {mem.group(2)} MB of RAM; ASan campaigns need 6 GB or more "
+                          "(each ASan process takes about 1.8 GB). Use --plain, or give it more.")
+        if mem and int(mem.group(1)) < 3900:
+            raise Problem(f"'{target.host}' has only {mem.group(1)} MB free; ASan campaigns need about 4 GB. "
+                          "Stop what else runs there, or use --plain.")
+    return {"system": uname, "host": target.host}
+
+
+# ---------------------------------------------------------------- the campaign
+
+def campaign(build, target, seconds, asan):
+    """Fuzzes for `seconds` on the target. Returns what is needed to report."""
+    remote = f"/tmp/afl-qnx/{build.name}"
+    binary = build.binary(plain=not asan)
+    seed_dir = build.dir / "seeds"
+    seeds = [p for p in seed_dir.iterdir() if p.is_file()] if seed_dir.is_dir() else []
+    kept = list(build.corpus.iterdir()) if build.corpus.is_dir() else []
+    if not seeds and not kept:
+        raise Problem(f"{seed_dir} is empty: the fuzzer needs at least one input to start from")
+    target.sh(f"rm -rf {remote} && mkdir -p {remote}/lib {remote}/in")
+    target.push([build.afl_target / "afl-fuzz", build.afl_target / "afl-tmin", build.binary()], remote)
+    if not asan:
+        target.push([binary], remote)
+    # The ASan build and its runtime are needed for grouping in any case. Pushed once: a
+    # library that a process still has mapped cannot be replaced on the target.
+    target.push([build.libasan], f"{remote}/lib")
+    target.push(seeds + kept, f"{remote}/in")
+    env = "AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 AFL_AUTORESUME=1 AFL_SKIP_CRASHES=1"
+    prefix = ""
+    if asan:
+        env += f" LD_LIBRARY_PATH={remote}/lib"
+        prefix = "on -ad "  # ASan on QNX needs address-space randomisation off
+        if build.asan_extra():
+            env += f" ASAN_OPTIONS={AFL_ASAN_OPTIONS}:{build.asan_extra()}"
+    use_dict = ""
+    if (build.dir / "dict").is_file():
+        target.push([build.dir / "dict"], remote)
+        use_dict = "-x dict "
+
+    start = time.time()
+    deadline = start + seconds
+    sessions = quick_ends = 0
+    while sessions < MAX_SESSIONS:
+        left = int(deadline - time.time())
+        if left < 5 and sessions > 0:
+            break
+        sessions += 1
+        began = time.time()
+        # afl-fuzz resumes its own output directory (AFL_AUTORESUME), so nothing found is lost
+        target.sh(f"cd {remote} && {env} {prefix}./afl-fuzz -m none -t {TIMEOUT_MS} {use_dict}"
+                  f"-i in -o out -V {max(left, 5)} -- ./{binary.name} >> fuzz.log 2>&1", check=False)
+        if time.time() >= deadline - 5:
+            break
+        quick_ends = quick_ends + 1 if time.time() - began < 15 else 0
+        if quick_ends >= 3:
+            break
+    build.results.mkdir(parents=True, exist_ok=True)
+    run(["rm", "-rf", *[str(build.results / old) for old in ("crashes", "hangs", "queue", "fuzz.log", "fuzzer_stats")]])
+    for item in ("crashes", "hangs", "queue", "fuzzer_stats"):
+        target.pull(f"{remote}/out/default/{item}", build.results)
+    target.pull(f"{remote}/fuzz.log", build.results)
+    stats = {}
+    if (build.results / "fuzzer_stats").is_file():
+        for line in (build.results / "fuzzer_stats").read_text(errors="replace").splitlines():
+            key, _, value = line.partition(":")
+            stats[key.strip()] = value.strip()
+    if "corpus_count" not in stats:
+        log = build.results / "fuzz.log"
+        tail = log.read_text(errors="replace").strip().splitlines()[-4:] if log.is_file() else []
+        raise Problem("the fuzzer did not start. Its log ends with:\n  " + "\n  ".join(
+            re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", t) for t in tail))
+    # keep the corpus for the next run of this target
+    build.corpus.mkdir(parents=True, exist_ok=True)
+    for old in build.corpus.iterdir():
+        old.unlink()
+    for n, p in enumerate(sorted((build.results / "queue").glob("id*"))):
+        (build.corpus / f"corpus-{n:05d}").write_bytes(p.read_bytes())
+    rmsan = "halt_on_error=0" in build.asan_extra()
+    return {
+        "seconds": int(time.time() - start),
+        "sessions": sessions,
+        "corpus": int(stats.get("corpus_count", 0)),
+        "mode": ("ASan + rmsan" if rmsan else "ASan") if asan else "no sanitizer",
+        "remote": remote,
+    }
+
+
+# ---------------------------------------------------------------- grouping
+
+def symbolise(build, binary, offsets):
+    """[(function, file, line)] for offsets into the binary, with the SDK's addr2line."""
+    if not offsets:
+        return []
+    out = run([build.addr2line, "-f", "-C", "-e", str(binary), *[hex(o) for o in offsets]]).stdout.splitlines()
+    frames = []
+    for func, where in zip(out[0::2], out[1::2]):
+        path, _, line = where.rpartition(":")
+        number = re.match(r"\d+", line)
+        frames.append((func, path, int(number.group()) if number else 0))
+    return frames
+
+
+def read_report(build, binary, text):
+    """One sanitizer report -> kind, detail and the frames in the code under test."""
+    kind = re.search(r"ERROR: AddressSanitizer: ([\w-]+)", text)
+    access = re.search(r"^(READ|WRITE) of size (\d+)", text, re.M)
+    rmsan = re.search(r"^rmsan: read.*$", text, re.M)
+    offsets = []
+    stacks = 0
+    for m in re.finditer(r"^\s+#(\d+) 0x[0-9a-f]+\s+\((\S+)\+0x([0-9a-f]+)\)\s*$", text, re.M):
+        n, where, off = int(m.group(1)), m.group(2), int(m.group(3), 16)
+        if n == 0:
+            stacks += 1
+            if stacks > 1:
+                break  # the next stack in the report (where the memory was allocated)
+        if Path(where).name == binary.name:
+            # frames after #0 are return addresses: the byte before is in the call
+            offsets.append(off - 1 if n > 0 else off)
+    frames = []
+    for func, path, line in symbolise(build, binary, offsets):
+        if func == "serve" and path.endswith("rmfuzz.c"):
+            break  # rmfuzz's dispatch thread: below it is the harness
+        if HARNESS.match(func) or "aflpp_driver" in path or path.endswith(("rmsan.c", "rmsan_hook.c")):
+            continue
+        frames.append({"function": func, "file": path, "line": line})
+    if rmsan:
+        name = "read past the received message (rmsan)"
+    elif kind:
+        name = kind.group(1) + (f", {access.group(1).lower()}" if access else "")
+    else:
+        name = None
+    return {"kind": name, "detail": rmsan.group(0) if rmsan else (access.group(0) if access else ""),
+            "frames": frames[:6]}
+
+
+def replay(build, target, remote, files, where):
+    """Runs each input through the ASan build on the target; returns {file: log text}."""
+    if not files:
+        return {}
+    binary = build.binary()
+    target.sh(f"rm -rf {remote}/{where} && mkdir -p {remote}/{where}/in {remote}/{where}/log")
+    renamed = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, f in enumerate(files):  # plain names: AFL's contain ',' and ':'
+            (Path(tmp) / f"{n:05d}").write_bytes(f.read_bytes())
+            renamed[f"{n:05d}"] = f
+        target.push(sorted(Path(tmp).iterdir()), f"{remote}/{where}/in")
+        extra = (":" + build.asan_extra()) if build.asan_extra() else ""
+        # No core files: QNX's dumper would write each ASan process's ~1.8 GB.
+        target.sh(f"cd {remote} && ulimit -c 0 && for f in {where}/in/*; do "
+                  f"LD_LIBRARY_PATH={remote}/lib ASAN_OPTIONS={REPLAY_ASAN_OPTIONS}{extra} "
+                  f"timeout {REPLAY_SECONDS} on -ad ./{binary.name} $f > {where}/log/$(basename $f) 2>&1 < /dev/null; "
+                  f"echo \"exit status $?\" >> {where}/log/$(basename $f); done; "
+                  f"slay -f {binary.name} > /dev/null 2>&1; true",
+                  timeout=(REPLAY_SECONDS + 5) * len(files) + 60)
+        target.pull(f"{remote}/{where}/log", tmp)
+        logs = {}
+        for name, original in renamed.items():
+            log = Path(tmp) / "log" / name
+            logs[original] = log.read_text(errors="replace") if log.is_file() else ""
+    return logs
+
+
+def classify(build, binary, text):
+    """What one replayed input showed, or None if it ran clean."""
+    seen = read_report(build, binary, text)
+    if seen["kind"] is None:
+        status = re.search(r"exit status (\d+)", text)
+        code = status.group(1) if status else ""
+        if code == "0":
+            return None
+        if code == str(REPLAY_TIMEOUT_STATUS) or not status:
+            seen["kind"] = f"no answer within {REPLAY_SECONDS} s (hang)"
+        else:
+            seen["kind"] = "crash without a sanitizer report"
+            seen["detail"] = f"exit status {code}"
+    return seen
+
+
+def group(build, target, remote):
+    """Replays what the fuzzer saved and groups it into distinct findings."""
+    binary = build.binary()
+    crashes = sorted((build.results / "crashes").glob("id*")) if (build.results / "crashes").is_dir() else []
+    hangs = sorted((build.results / "hangs").glob("id*")) if (build.results / "hangs").is_dir() else []
+    findings = {}
+    logs = replay(build, target, remote, crashes + hangs, "replay")
+    unreproduced = 0
+    for f in crashes + hangs:
+        seen = classify(build, binary, logs.get(f, ""))
+        if seen is None:
+            unreproduced += 1  # depended on an earlier input or on timing
+            continue
+        key = (seen["kind"], tuple((x["function"], x["line"]) for x in seen["frames"][:3]))
+        entry = findings.setdefault(key, {**seen, "count": 0, "input": f})
+        entry["count"] += 1
+        if f.stat().st_size < entry["input"].stat().st_size:
+            entry["input"] = f
+    ordered = sorted(findings.values(), key=lambda e: ("rmsan" not in e["kind"], e["kind"], -e["count"]))
+    return ordered, len(crashes) + len(hangs), unreproduced
+
+
+def minimise(build, target, remote, findings, asan_env, shrink):
+    """Saves each finding's reproducer, made smaller with afl-tmin on the target when the
+    smaller input still shows the same finding."""
+    binary = build.binary()
+    repro = build.report / "reproducers"
+    repro.mkdir(parents=True, exist_ok=True)
+    for old in repro.iterdir():
+        old.unlink()
+    for n, finding in enumerate(findings, 1):
+        best = finding.pop("input").read_bytes()
+        if shrink and finding["frames"] and 4 < len(best) <= 8192:
+            target.sh(f"mkdir -p {remote}/min && rm -f {remote}/min/*")
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "case").write_bytes(best)
+                target.push([Path(tmp) / "case"], f"{remote}/min")
+                target.sh(f"cd {remote} && ulimit -c 0 && AFL_SKIP_CPUFREQ=1 {asan_env} timeout 150 on -ad "
+                          f"./afl-tmin -m none -t {TIMEOUT_MS} -i min/case -o min/small -- ./{binary.name} "
+                          f"> min/log 2>&1; slay -f {binary.name} afl-tmin > /dev/null 2>&1; true",
+                          check=False, timeout=200)  # (slay: nothing of it may stay behind if time ran out)
+                small = Path(tmp) / "small"
+                if target.pull(f"{remote}/min/small", tmp) and small.is_file() and 0 < small.stat().st_size < len(best):
+                    again = read_report(build, binary, replay(build, target, remote, [small], "check").get(small, ""))
+                    if again["kind"] == finding["kind"] and \
+                            [x["function"] for x in again["frames"][:2]] == [x["function"] for x in finding["frames"][:2]]:
+                        best = small.read_bytes()
+        name = f"{n:02d}-{re.sub(r'[^a-z0-9]+', '-', finding['kind'].lower()).strip('-')[:40]}.bin"
+        (repro / name).write_bytes(best)
+        finding["reproducer"] = (repro / name).relative_to(ROOT).as_posix()
+        finding["size"] = len(best)
+        finding["hex"] = best[:48].hex(" ")
+
+
+# ---------------------------------------------------------------- who can reach it
+
+REPLAY_PATH = "/dev/afl-qnx-replay"
+
+
+def ordinary_user(target, wanted):
+    """A user on the target that is not root: the one asked for, else the first with a uid from 1000."""
+    for line in target.sh("cat /etc/passwd", check=False).splitlines():
+        field = line.split(":")
+        if len(field) < 3 or not field[2].isdigit() or field[2] == "0":
+            continue
+        if field[0] == wanted or (wanted is None and 1000 <= int(field[2]) < 60000):
+            return field[0]
+    return None
+
+
+def reach(build, target, remote, findings, wanted_user):
+    """In the fuzzing process the client is root, so every permission check passes. Here each
+    finding's input is sent from outside to the driver started on its own (the target's
+    `standalone` file says how), once as root and once as an ordinary user."""
+    spec = build.dir / "standalone"
+    checkable = [f for f in findings if f["frames"]]
+    if not spec.is_file() or not checkable:
+        return None
+    user = ordinary_user(target, wanted_user)
+    if user is None:
+        return None
+    words = spec.read_text().split()
+    server, client = build.dir / words[0], build.binary(plain=True)
+    args = " ".join(shlex.quote(w.replace("{path}", REPLAY_PATH)) for w in words[1:])
+    extra = (":" + build.asan_extra()) if build.asan_extra() else ""
+    target.sh(f"rm -rf {remote}/reach && mkdir -p {remote}/reach")
+    target.push([server, client, *[ROOT / f["reproducer"] for f in checkable]], f"{remote}/reach")
+    for finding in checkable:
+        shown = {}
+        for who, prefix in (("root", ""), (user, f"on -u {user} ")):
+            # The input is named with a path: AFL++'s driver takes a bare name that starts with
+            # a digit for a loop count. Nothing here can wait for ever: both ends are killed.
+            out = target.sh(f"""cd {remote}/reach && ulimit -c 0 && rm -f server.log rmsan.log client.log
+LD_LIBRARY_PATH={remote}/lib ASAN_OPTIONS={REPLAY_ASAN_OPTIONS}{extra} RMSAN_LOG={remote}/reach/rmsan.log \
+  on -ad ./{server.name} {args} > server.log 2>&1 < /dev/null &
+i=0; while [ ! -e {REPLAY_PATH} ] && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done
+RMFUZZ_REPLAY={REPLAY_PATH} {prefix}./{client.name} ./{Path(finding['reproducer']).name} > client.log 2>&1 < /dev/null &
+i=0; while ! grep "rmfuzz: replay:" client.log > /dev/null 2>&1 && [ $i -lt {REPLAY_SECONDS} ]; do sleep 1; i=$((i+1)); done
+sleep 1; slay -f -s SIGKILL {server.name} {client.name} > /dev/null 2>&1; sleep 1
+cat client.log; echo ---- server; cat rmsan.log server.log 2>/dev/null; true""", check=False, timeout=120)
+            client_log, _, server_log = out.partition("---- server")
+            seen = read_report(build, server, server_log)
+            shown[who] = seen["kind"] == finding["kind"] and bool(seen["frames"]) and \
+                seen["frames"][0]["function"] == finding["frames"][0]["function"]
+            if who == user:
+                refused = "rmfuzz: replay: cannot open" in client_log
+                pulses = re.search(r"(\d+) pulse\(s\) left out", client_log)
+        if shown[user]:
+            verdict, why = "yes", f"the same finding when {user} sends this input to the driver started on its own"
+        elif shown["root"]:
+            verdict = "no"
+            why = (f"{user} cannot open the device" if refused else
+                   f"shown when root sends this input to the driver started on its own, not when {user} does")
+        else:
+            verdict = "not shown from outside"
+            why = ("the input uses the driver's own pulses, which only its timers and interrupt sources send"
+                   if pulses and int(pulses.group(1)) > 0 else
+                   "sent to the driver started on its own, this input did not show it (it may depend on timing)")
+        finding["reach"] = {"verdict": verdict, "why": why, "user": user}
+    target.sh(f"rm -rf {remote}/reach", check=False)
+    return user
+
+
+# ---------------------------------------------------------------- reports
+
+def snippet(frame, around=2):
+    path = Path(frame["file"])
+    if not frame["line"] or not path.is_file():
+        return []
+    lines = path.read_text(errors="replace").splitlines()
+    first = max(frame["line"] - around, 1)
+    return [(n, lines[n - 1], n == frame["line"]) for n in range(first, min(frame["line"] + around, len(lines)) + 1)]
+
+
+def title(finding):
+    if not finding["frames"]:
+        return finding["kind"]
+    top = finding["frames"][0]
+    return f"{finding['kind']} in {top['function']} ({Path(top['file']).name}:{top['line']})"
+
+
+def plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+CSS = """
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2024;--dim:#5b6470;--line:#d9dee4;--bad:#b42318;--ok:#18794e;
+--code:#f4f6f8;--mark:#fff1c2}
+@media (prefers-color-scheme:dark){:root{--bg:#14171a;--fg:#e6e9ec;--dim:#98a2ad;--line:#2c3238;--bad:#ff8a7a;
+--ok:#5fd0a0;--code:#1d2126;--mark:#4a3d0c}}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:980px;margin:2rem auto;
+padding:0 1rem}h1{font-size:1.5rem;margin:0}h2{font-size:1.05rem;margin:0 0 .4rem}
+.verdict{font-size:1.1rem;margin:.3rem 0 1rem}.bad{color:var(--bad)}.ok{color:var(--ok)}
+table.facts{border-collapse:collapse;margin-bottom:1.5rem}table.facts td{padding:.15rem 1rem .15rem 0;vertical-align:top}
+table.facts td:first-child{color:var(--dim);white-space:nowrap}
+.finding{border:1px solid var(--line);border-radius:8px;padding:1rem;margin:0 0 1rem}
+.meta{color:var(--dim);font-size:.9rem;margin:.2rem 0 .6rem}
+pre{background:var(--code);padding:.6rem .8rem;border-radius:6px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;margin:.4rem 0}
+pre .hit{background:var(--mark);display:inline-block;min-width:100%}code{font:13px ui-monospace,monospace}
+ol.stack{margin:.3rem 0 .6rem 1.4rem;padding:0;font:13px ui-monospace,monospace}
+footer{color:var(--dim);font-size:.85rem;margin-top:2rem;border-top:1px solid var(--line);padding-top:.6rem}
+"""
+
+
+def write_html(build, data):
+    e = html.escape
+    found = data["findings"]
+    out = ["<!doctype html><html lang=en><meta charset=utf-8>",
+           "<meta name=viewport content='width=device-width,initial-scale=1'>",
+           f"<title>afl-qnx: {e(data['target'])}</title><style>{CSS}</style>",
+           f"<h1>Fuzzing report: {e(data['target'])}</h1>"]
+    if found:
+        out.append(f"<p class='verdict bad'>{plural(len(found), 'distinct finding')}</p>")
+    else:
+        out.append("<p class='verdict ok'>No findings</p>")
+    facts = [("Target", data["target"]), ("Ran on", f"{data['system']} ({data['host']})"),
+             ("Build", data["mode"]), ("Fuzzed for", f"{data['seconds']} s"),
+             ("Corpus", f"{plural(data['corpus'], 'input')} that reach different code, kept for the next run"),
+             ("Saved by the fuzzer", f"{plural(data['saved'], 'input')}, grouped below into {len(found)}")]
+    if data["sessions"] > 1:
+        facts.append(("Sessions", f"{data['sessions']}: the fuzzer stopped early and was started again "
+                                  "from where it was"))
+    if data["unreproduced"]:
+        facts.append(("Not reproduced", f"{plural(data['unreproduced'], 'saved input')} ran clean when replayed alone"))
+    out.append("<table class=facts>" + "".join(f"<tr><td>{e(a)}<td>{e(str(b))}" for a, b in facts) + "</table>")
+    for n, item in enumerate(found, 1):
+        out.append(f"<section class=finding><h2>{n}. {e(title(item))}</h2>")
+        out.append(f"<div class=meta>{plural(item['count'], 'saved input')} lead here"
+                   + (f" &middot; {e(item['detail'])}" if item["detail"] else "") + "</div>")
+        if item["frames"]:
+            code = snippet(item["frames"][0])
+            if code:
+                out.append("<pre>" + "\n".join(
+                    f"<span class='{'hit' if hit else ''}'>{number:5d}  {e(text)}</span>"
+                    for number, text, hit in code) + "</pre>")
+            out.append("<ol class=stack>" + "".join(
+                f"<li>{e(x['function'])} &nbsp; {e(Path(x['file']).name)}:{x['line']}" for x in item["frames"]) + "</ol>")
+        if item.get("reach"):
+            out.append(f"<div>Reachable without root: <b>{e(item['reach']['verdict'])}</b> "
+                       f"<span class=meta>({e(item['reach']['why'])})</span></div>")
+        out.append(f"<div>Reproducer: <code>{e(item['reproducer'])}</code> ({plural(item['size'], 'byte')})</div>")
+        out.append(f"<pre>{e(item['hex'])}{' ...' if item['size'] > 48 else ''}</pre>")
+        out.append(f"<div>Replay on the target: <code>{e(data['replay'])} {e(Path(item['reproducer']).name)}</code></div>")
+        out.append("</section>")
+    out.append(f"<footer>Written by afl-qnx on {e(data['when'])}. Findings are grouped by kind and by the "
+               "innermost frames in the code under test.</footer></html>")
+    (build.report / "index.html").write_text("\n".join(out), encoding="utf-8")
+
+
+def write_junit(build, data):
+    found = data["findings"]
+    suite = quoteattr("afl-qnx." + data["target"])
+    cases = []
+    for item in found:
+        stack = "\n".join(f"{x['function']} {Path(x['file']).name}:{x['line']}" for x in item["frames"])
+        cases.append(f"  <testcase classname={suite} name={quoteattr(title(item))}>\n"
+                     f"    <failure message={quoteattr(item['kind'])}>{escape(stack)}\n"
+                     f"reproducer: {escape(item['reproducer'])}</failure>\n  </testcase>")
+    if not found:
+        cases.append(f"  <testcase classname={suite} name={quoteattr('no findings in ' + str(data['seconds']) + ' s')}/>")
+    (build.report / "junit.xml").write_text(
+        f"<?xml version='1.0' encoding='UTF-8'?>\n<testsuite name={suite} "
+        f"tests='{len(cases)}' failures='{len(found)}'>\n" + "\n".join(cases) + "\n</testsuite>\n", encoding="utf-8")
+
+
+def write_reports(build, data):
+    build.report.mkdir(parents=True, exist_ok=True)
+    (build.report / "findings.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    write_html(build, data)
+    write_junit(build, data)
+
+
+def summary(build, data):
+    found = data["findings"]
+    say(f"target   {data['target']} ({data['mode']}) on {data['host']}, {data['system']}")
+    say(f"fuzzed   {data['seconds']} s, corpus of {plural(data['corpus'], 'input')}"
+        + (f", {data['sessions']} sessions" if data["sessions"] > 1 else ""))
+    if not found:
+        say("found    nothing")
+    else:
+        say(f"found    {plural(len(found), 'distinct finding')} in {plural(data['saved'], 'saved input')}")
+        for n, item in enumerate(found, 1):
+            say(f"  {n:2d}. {title(item)}")
+            if item.get("reach"):
+                say(f"      reachable without root: {item['reach']['verdict']}")
+            say(f"      {item['reproducer']} ({plural(item['size'], 'byte')})")
+    say(f"report   {(build.report / 'index.html').relative_to(ROOT).as_posix()}")
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_vm(args):
+    return subprocess.run([str(ROOT / "scripts" / "qnxvm.sh"), args.action]).returncode
+
+
+def cmd_build(args):
+    load_sdk()
+    return subprocess.run([str(ROOT / "build.sh"), args.variant]).returncode
+
+
+def cmd_fuzz(args):
+    if not args.target:
+        say("targets: " + ", ".join(target_names()))
+        return 0
+    load_sdk()
+    name = resolve_target(args.target)
+    build = Build(args.variant, name)
+    target = Target(args.host)
+    facts = preflight(build, target, asan=not args.plain)
+    if not args.no_build:
+        say(f"building {name} ...")
+        run([str(ROOT / "targets" / name / "build.sh"), args.variant])
+    say(f"fuzzing {name} on {args.host} for {args.time} s ...")
+    result = campaign(build, target, args.time, asan=not args.plain)
+    remote = result.pop("remote")
+    say("grouping what was found ...")
+    findings, saved, unreproduced = group(build, target, remote)
+    extra = build.asan_extra()
+    asan_env = f"LD_LIBRARY_PATH={remote}/lib" + (f" ASAN_OPTIONS={AFL_ASAN_OPTIONS}:{extra}" if extra else "")
+    if findings and not args.no_minimise:
+        say("making the reproducers small ...")
+    minimise(build, target, remote, findings, asan_env, shrink=not args.no_minimise)
+    if not args.no_reach and (build.dir / "standalone").is_file() and findings:
+        say("sending each finding from outside, as root and as an ordinary user ...")
+        reach(build, target, remote, findings, args.user)
+    target.sh(f"rm -rf {remote}", check=False)
+    data = {"target": name, **facts, **result,
+            "saved": saved, "unreproduced": unreproduced, "findings": findings,
+            "replay": f"LD_LIBRARY_PATH=lib ASAN_OPTIONS={REPLAY_ASAN_OPTIONS}"
+                      + (f":{extra}" if extra else "") + f" on -ad ./{build.binary().name}",
+            "when": time.strftime("%Y-%m-%d %H:%M")}
+    write_reports(build, data)
+    summary(build, data)
+    return 1 if findings else 0
+
+
+def cmd_report(args):
+    build = Build(args.variant, resolve_target(args.target))
+    saved = build.report / "findings.json"
+    if not saved.is_file():
+        raise Problem(f"no run of {build.name} yet: ./afl-qnx fuzz {build.name}")
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    write_reports(build, data)
+    summary(build, data)
+    return 1 if data["findings"] else 0
+
+
+def cmd_replay(args):
+    """Runs given inputs through a target's ASan build on the QNX machine: is it still there?"""
+    load_sdk()
+    build = Build(args.variant, resolve_target(args.target))
+    target = Target(args.host)
+    files = [Path(f) for f in args.inputs]
+    for f in files:
+        if not f.is_file():
+            raise Problem(f"no such input: {f}")
+    preflight(build, target, asan=True, need_afl=False)
+    binary = build.binary()
+    remote = f"/tmp/afl-qnx/{build.name}-replay"
+    target.sh(f"rm -rf {remote} && mkdir -p {remote}/lib")
+    target.push([binary], remote)
+    target.push([build.libasan], f"{remote}/lib")
+    logs = replay(build, target, remote, files, "replay")
+    target.sh(f"rm -rf {remote}", check=False)
+    shown = 0
+    for f in files:
+        seen = classify(build, binary, logs.get(f, ""))
+        say(f"{f.name}: " + ("ran clean" if seen is None else title(seen)))
+        shown += seen is not None
+    say(f"{build.name}: {shown} of {plural(len(files), 'input')} showed a finding")
+    return 1 if shown else 0
+
+
+def rmsan_objects(build):
+    """rmsan's objects for this variant, compiled on first use."""
+    load_sdk()
+    out = build.out / "rmsan"
+    out.mkdir(parents=True, exist_ok=True)
+    objects = []
+    for src in (ROOT / "resmgr" / "rmsan.c", ROOT / "resmgr" / "rmsan_hook.c", ROOT / "targets" / "asan-tsd-shim.c"):
+        obj = out / (src.stem + ".o")
+        if not obj.is_file() or obj.stat().st_mtime < src.stat().st_mtime:
+            run(["qcc", f"-Vgcc_nto{build.variant}", "-c", "-g", "-O1", *RMSAN_CFLAGS, f"-I{ROOT / 'resmgr'}",
+                 str(src), "-o", str(obj)])
+        objects.append(obj)
+    return objects
+
+
+def cmd_resmgr_link(args):
+    if args.cflags:
+        say(" ".join(["-g", *RMSAN_CFLAGS]))
+    else:
+        wraps = " ".join((ROOT / "resmgr" / f).read_text().strip() for f in ("rmsan.ldflags", "rmsan-hook.ldflags"))
+        say(" ".join(map(str, rmsan_objects(Build(args.variant)))) + f" {wraps} -lasan")
+    return 0
+
+
+def cmd_resmgr_check(args):
+    load_sdk()
+    build = Build(args.variant)
+    target = Target(args.host)
+    program = Path(args.program).resolve()
+    if not program.is_file():
+        raise Problem(f"no such program: {args.program}")
+    preflight(build, target, asan=True, need_afl=False)
+    remote = "/tmp/afl-qnx/resmgr-check"
+    target.sh(f"rm -rf {remote} && mkdir -p {remote}/lib")
+    target.push([program, *[Path(p).resolve() for p in args.push]], remote)
+    target.push([build.libasan], f"{remote}/lib")
+    keep = "" if args.stop_at_first else "RMSAN_KEEP_GOING=1 "
+    options = REPLAY_ASAN_OPTIONS + (":" + args.asan_options if args.asan_options else "")
+    clients = "\n".join(args.client) if args.client else f"sleep {args.time}"
+    if args.wait_for:
+        ready = (f"i=0; while [ ! -e {shlex.quote(args.wait_for)} ] && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done\n"
+                 f"[ -e {shlex.quote(args.wait_for)} ] || echo 'afl-qnx: {args.wait_for} did not appear' >> client.log")
+    else:
+        ready = f"sleep {args.settle}"
+    target.sh(f"""cd {remote} && ulimit -c 0
+LD_LIBRARY_PATH={remote}/lib ASAN_OPTIONS={options} RMSAN_LOG={remote}/rmsan.log {keep}on -ad ./{program.name} {' '.join(map(shlex.quote, args.args))} > server.log 2>&1 &
+server=$!
+{ready}
+(
+{clients}
+) >> client.log 2>&1
+sleep 1
+kill $server > /dev/null 2>&1
+slay -f {program.name} > /dev/null 2>&1
+true""", timeout=1800)
+    with tempfile.TemporaryDirectory() as tmp:
+        logs = {}
+        for name in ("server.log", "rmsan.log", "client.log"):
+            target.pull(f"{remote}/{name}", tmp)
+            logs[name] = (Path(tmp) / name).read_text(errors="replace") if (Path(tmp) / name).is_file() else ""
+    target.sh(f"rm -rf {remote}", check=False)
+    # reports are in rmsan.log (a daemon may close its stderr); anything else it printed, in server.log
+    server = logs["rmsan.log"] + "\n" + logs["server.log"]
+    starts = [m.start() for m in REPORT_START.finditer(server)]
+    seen = {}
+    for a, b in zip(starts, starts[1:] + [len(server)]):
+        found = read_report(build, program, server[a:b])
+        if found["kind"] is None:
+            continue
+        key = (found["kind"], tuple((x["function"], x["line"]) for x in found["frames"][:3]))
+        seen.setdefault(key, {**found, "count": 0})["count"] += 1
+    say(f"{program.name} on {args.host}: " + ("clients ran" if args.client else f"ran for {args.time} s"))
+    if args.show_clients and logs["client.log"].strip():
+        say(logs["client.log"].rstrip())
+    if not seen:
+        say("rmsan and ASan reported nothing")
+        return 0
+    say(f"{plural(len(seen), 'distinct finding')}:")
+    for n, item in enumerate(seen.values(), 1):
+        say(f"  {n}. {title(item)}  ({plural(item['count'], 'time')})")
+        if item["detail"]:
+            say(f"     {item['detail']}")
+        for x in item["frames"][1:4]:
+            say(f"     called from {x['function']} {Path(x['file']).name}:{x['line']}")
+    return 1
+
+
+def main():
+    p = argparse.ArgumentParser(prog="afl-qnx", description=__doc__.split("\n\n")[0],
+                                epilog="\n\n".join(__doc__.split("\n\n")[1:]),
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def common(s, host=True):
+        s.add_argument("--variant", default="x86_64", choices=["x86_64", "aarch64le"])
+        if host:
+            s.add_argument("--host", default=os.environ.get("AFL_QNX_HOST", "qnxvm"),
+                           help="ssh name of the QNX machine (default: qnxvm, or $AFL_QNX_HOST)")
+
+    s = sub.add_parser("vm", help="a QNX 8.0 QEMU machine to fuzz on")
+    s.add_argument("action", choices=["start", "stop", "status", "ip", "rebuild"])
+    s.set_defaults(func=cmd_vm)
+    s = sub.add_parser("build", help="build AFL++ for QNX")
+    common(s, host=False)
+    s.set_defaults(func=cmd_build)
+    s = sub.add_parser("fuzz", help="build a target, fuzz it on QNX, report")
+    s.add_argument("target", nargs="?", help="a directory in targets/; none: list them")
+    s.add_argument("--time", type=int, default=300, metavar="SECONDS")
+    s.add_argument("--plain", action="store_true",
+                   help="fuzz the build without sanitizers (findings are still grouped with the ASan build)")
+    s.add_argument("--no-build", action="store_true", help="use what the last build made")
+    s.add_argument("--no-minimise", action="store_true", help="keep reproducers as the fuzzer saved them")
+    s.add_argument("--no-reach", action="store_true",
+                   help="resource managers: do not replay findings from outside as an ordinary user")
+    s.add_argument("--user", metavar="NAME", help="the ordinary user for that replay (default: the first on the target)")
+    common(s)
+    s.set_defaults(func=cmd_fuzz)
+    s = sub.add_parser("report", help="write the last run's report again")
+    s.add_argument("target")
+    common(s, host=False)
+    s.set_defaults(func=cmd_report)
+    s = sub.add_parser("replay", help="run saved inputs through a target's ASan build on QNX")
+    s.add_argument("target")
+    s.add_argument("inputs", nargs="+", metavar="FILE")
+    common(s)
+    s.set_defaults(func=cmd_replay)
+    s = sub.add_parser("resmgr-link", help="compiler or linker flags that add rmsan to a resource manager")
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--cflags", action="store_true")
+    which.add_argument("--libs", action="store_true")
+    common(s, host=False)
+    s.set_defaults(func=cmd_resmgr_link)
+    s = sub.add_parser("resmgr-check", help="run a resource manager built with rmsan while clients use it",
+                       usage="afl-qnx resmgr-check [options] program [-- program's arguments]")
+    s.add_argument("program", help="the resource manager, built with the flags from resmgr-link")
+    s.add_argument("--client", action="append", default=[], metavar="COMMAND",
+                   help="a command to run on the target once the resource manager is up (repeatable)")
+    s.add_argument("--push", action="append", default=[], metavar="FILE", help="a file the clients need (repeatable)")
+    s.add_argument("--wait-for", metavar="PATH", help="a path the resource manager registers; clients start when it exists")
+    s.add_argument("--settle", type=int, default=3, help="without --wait-for: seconds to wait for it to start")
+    s.add_argument("--time", type=int, default=30, help="without --client: seconds to leave it running")
+    s.add_argument("--stop-at-first", action="store_true", help="stop the resource manager at the first finding")
+    s.add_argument("--asan-options", metavar="OPTIONS", help="more ASAN_OPTIONS for the resource manager, a:b:c")
+    s.add_argument("--show-clients", action="store_true", help="print the clients' output")
+    common(s)
+    s.set_defaults(func=cmd_resmgr_check)
+
+    argv, rest = sys.argv[1:], []
+    if "--" in argv:  # what follows belongs to the resource manager
+        cut = argv.index("--")
+        argv, rest = argv[:cut], argv[cut + 1:]
+    args = p.parse_args(argv)
+    if rest and args.command != "resmgr-check":
+        p.error("unrecognized arguments: " + " ".join(rest))
+    args.args = rest
+    try:
+        return args.func(args)
+    except Problem as problem:
+        print(f"afl-qnx: {problem}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
