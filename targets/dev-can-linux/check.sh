@@ -8,6 +8,8 @@
 # "plain" runs the same tests against the ordinary build, to compare test results.
 # TESTS names the test programs (default: baud, io and raw; the project's integrity tests
 # measure floods and latency on real hardware and are left out).
+# COUNT=1 also counts the messages rmsan looked at, to show that the check was active (it
+# prints totals only).
 # Run it while no ASan campaign is running on the target.
 set -euo pipefail
 HOST=${1:?usage: $0 <ssh-host> [plain|rmsan]}
@@ -30,6 +32,7 @@ scp -q "$T/$BIN" "$T"/tests/* "$HOST:$REMOTE/"
 ssh -n "$HOST" "cd $REMOTE && ulimit -c 0
 export LD_LIBRARY_PATH=$REMOTE/lib ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0:malloc_fill_byte=0 RMSAN_KEEP_GOING=1
 export RMSAN_LOG=$REMOTE/out/driver.log
+${COUNT:+export RMSAN_DEBUG=1}
 $RUN ./$BIN -L 2 -q > out/driver.stderr 2>&1 &
 unset RMSAN_LOG
 i=0; while [ ! -e /dev/can0/rx0 ] && [ \$i -lt 30 ]; do sleep 1; i=\$((i+1)); done
@@ -50,5 +53,10 @@ for f in "$RES"/driver-*-tests.log; do
 done
 echo "  driver still running at the end: $([ -f "$RES/alive" ] && echo yes || echo no)"
 touch "$RES/driver.log"
+if [ -n "${COUNT:-}" ]; then
+  # one "rmsan: rcvid ..." line per handled message; msglen below max means rmsan watched the bytes not received
+  awk '/^rmsan: rcvid /{n++; for(i=1;i<NF;i++){if($i=="msglen")g=$(i+1); if($i=="max")m=$(i+1)}
+       if($3!="0" && g+0<m+0)w++} END{printf "  messages rmsan checked: %d, with unreceived bytes it watched: %d\n", n, w}' "$RES/driver.log"
+fi
 echo "  rmsan reports: $(grep -c '^rmsan: read' "$RES/driver.log" || true)"
 echo "  other ASan reports: $(grep 'ERROR: AddressSanitizer' "$RES/driver.log" | grep -v -c use-after-poison || true)"

@@ -76,7 +76,9 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
   give 18 passed, 0 failed, 2 skipped on QNX. `resmgr/test.sh` checks every planted bug and
   the corrected driver on the target.
 - **Real third-party code:** the dev-can-linux CAN driver (GPL-2.0) runs its own test suite
-  under rmsan with no report and the same results as its build without rmsan.
+  under rmsan with no report: rmsan checked 105 messages, 80 of them shorter than the
+  receive buffer, and the test results match the build without rmsan (some tests need CAN
+  hardware we do not have and fail in both builds).
 
 ### Built with an AI agent, and how
 This was built with Claude Code as the engineer at the keyboard, under rules we set:
