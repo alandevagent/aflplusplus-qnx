@@ -1,0 +1,44 @@
+From b66134b114423a18165b7c27b94ffe105a851faf Mon Sep 17 00:00:00 2001
+From: alanahmet <cs.ahmetyusufalan@gmail.com>
+Date: Thu, 10 Dec 2026 11:29:06 +0300
+Subject: [PATCH] afl-compiler-rt: on QNX, retry a failed fork() in the fork
+ server
+
+In our QNX 8.0 setup (ASan builds on a QEMU target) the fork server's
+fork() sometimes returned ENOMEM or EAGAIN at the start of a session;
+the cause is not established. The fork server then exits and afl-fuzz
+stops with "Unable to request new process from fork server (OOM?)". A
+fork a moment later succeeded, so retry for up to a second first.
+---
+ instrumentation/afl-compiler-rt.o.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/instrumentation/afl-compiler-rt.o.c b/instrumentation/afl-compiler-rt.o.c
+index c905814..cdf285c 100644
+--- a/instrumentation/afl-compiler-rt.o.c
++++ b/instrumentation/afl-compiler-rt.o.c
+@@ -2253,6 +2253,21 @@ static void __afl_start_forkserver(void) {
+       /* Once woken up, create a clone of our process. */
+ 
+       child_pid = fork();
++#ifdef __QNXNTO__
++      /* In our QNX setup (ASan builds on a QEMU target) this fork() sometimes
++         returned ENOMEM or EAGAIN at the start of a session; the cause is
++         not established, and a moment later it succeeded. Retry for up to a
++         second instead of ending the fuzzing session. */
++      for (int tries = 0; unlikely(child_pid < 0) &&
++                          (errno == ENOMEM || errno == EAGAIN) && tries < 200;
++           tries++) {
++
++        usleep(5000);
++        child_pid = fork();
++
++      }
++
++#endif
+       if (unlikely(child_pid < 0)) {
+ 
+         write_error("fork");
+-- 
+2.43.0
+

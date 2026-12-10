@@ -73,7 +73,7 @@ for f in "$TMP"/out/*; do
     frames=$(core_frames "$f" || true)
   fi
   frames=$(echo "$frames" | grep -v -E '^(SignalKill|abort|__assert|LLVMFuzzerTestOneInput|ExecuteFilesOnyByOne|LLVMFuzzerRunDriver|main)@|^(SignalKill|abort|__assert|main)$|aflpp_driver' |
-    head -4 | paste -sd' ' - || true)
+    awk '{print} /^serve@rmfuzz\.c/{exit}' | head -4 | paste -sd' ' - || true)
   echo "$kind|$frames|$id"
 done | sort | awk -F'|' '{k=$1"|"$2; n[k]++; if (!(k in ex)) ex[k]=$3}
   END {for (k in n) {split(k, p, "|"); printf "%3d  %s\n     %s\n     e.g. %s\n", n[k], p[1], p[2], ex[k]}}'

@@ -4,7 +4,7 @@ Coverage-guided fuzzing on a QNX 8.0 target with [AFL++](https://github.com/AFLp
 a widely used open-source fuzzer. Programs are compiled and instrumented on the host with QNX's
 own `qcc`; `afl-fuzz` runs on the QNX target.
 
-This repository is not a fork. It holds five small patches against AFL++
+This repository is not a fork. It holds six small patches against AFL++
 [v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
 (commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`) and a script that fetches that exact commit,
 applies them and builds everything.
@@ -60,10 +60,12 @@ into a crash the fuzzer saves:
 AFL_USE_ASAN=1 out/qnx-x86_64/host/bin/afl-qcc -O1 -g -fsanitize=fuzzer harness.c lib.c -o fuzz_lib
 scp $QNX_TARGET/x86_64/lib/libasan.so.8 qnxvm:/tmp/afl/lib/   # the target image lacks it
 ssh qnxvm 'cd /tmp/afl && LD_LIBRARY_PATH=/tmp/afl/lib AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 \
-  on -ad ./afl-fuzz -m none -i in -o out -- ./fuzz_lib'
+  on -ad ./afl-fuzz -m none -t 2000 -i in -o out -- ./fuzz_lib'
 ```
 
 - `on -ad` starts the fuzzer with address-space randomisation off, which ASan on QNX needs.
+- `-t 2000` gives each input 2 seconds. The fork server sometimes has to retry `fork()` for an
+  ASan build (patch 6); with AFL++'s default timeout, afl-fuzz can give up first.
 - Give the target at least 6 GB of RAM. Each ASan process takes about 1.8 GB on start, and
   the fuzzer keeps two alive (its fork server and the current child). With 4 GB our
   campaigns ran out of memory after a while.
@@ -109,6 +111,13 @@ go to the maintainers of that code first; none are published here.
 5. **Sanitizers** (`afl-cc.c`): `qcc` compiles `-fsanitize=address`/`undefined` but does not
    link the runtimes, so `afl-cc` adds `-lasan`/`-lubsan` for QNX when `AFL_USE_ASAN` or
    `AFL_USE_UBSAN` is set.
+
+6. **Fork server** (`afl-compiler-rt.o.c`): in our setup (ASan builds on a QEMU target) the
+   fork server's `fork()` sometimes returned an error at the start of a session, and the fork
+   server exited, stopping the session with "Unable to request new process from fork server
+   (OOM?)". It now retries for up to a second. With the retry and `-t 2000` the stop became
+   rare but did not go away, and its cause is not established: if a session stops this way
+   in its first second, start it again (`qtk fuzz` does that itself).
 
 The GCC plugin itself needs no change: it is built with the host's `g++` against the plugin
 headers that ship with QNX's GCC 12.2.
