@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Upstream Eclipse zenoh-pico main (not the QNX port), with the same harness and seeds as
-# targets/zenoh-pico: does the latest code still crash? Upstream has no QNX build files, so
-# its POSIX system layer is built as ZENOH_LINUX, which compiles with qcc as is.
-NAME=zenoh-pico-upstream
+# Upstream Eclipse zenoh-pico (not the QNX port), with the same harness and seeds as
+# targets/zenoh-pico. Upstream has no QNX build files, so its POSIX system layer is built as
+# ZENOH_LINUX, which compiles with qcc as is.
+#
+#   targets/zenoh-pico-upstream/build.sh [variant]            upstream main (pinned)
+#   ZP_TAG=1.5.0 targets/zenoh-pico-upstream/build.sh         a release; the target is then
+#                                                             named zenoh-pico-upstream-1.5.0
+case ${ZP_TAG:-main} in
+  main)   COMMIT=60306bc9222ecb4509098ffaa2ecdd2184172e20; NAME=zenoh-pico-upstream ;;
+  1.5.0)  COMMIT=5e4c6c22e80f868c49a03bc7755f8b9889078549; NAME=zenoh-pico-upstream-1.5.0 ;;
+  1.10.2) COMMIT=6a881c21dad1f778d0529eb9f297bea339016526; NAME=zenoh-pico-upstream-1.10.2 ;;
+  *) echo "error: unknown ZP_TAG" >&2; exit 2 ;;
+esac
 REPO=https://github.com/eclipse-zenoh/zenoh-pico.git
-COMMIT=60306bc9222ecb4509098ffaa2ecdd2184172e20
 source "$(dirname "$0")/../common.sh"
 HERE=$ROOT/targets/zenoh-pico
 
@@ -16,6 +24,6 @@ CONFIG_DIR=$(dirname "$(dirname "$(find "$GEN" -path '*zenoh-pico/config.h' | he
 mapfile -t SOURCES < <(find "$SRC/src" -name '*.c' \( -path '*/system/*' -a ! -path '*/system/unix/*' \
   -a ! -path '*/system/common/*' \) -prune -o -name '*.c' -print | sort)
 afl_build c fuzz_zenoh_msg "$HERE/fuzz_zenoh_msg.c" "${SOURCES[@]}" \
-  -I"$CONFIG_DIR" -I"$SRC/include" -I"$ROOT/targets/$NAME/compat" -DZENOH_LINUX -include sys/socket.h -include netinet/in.h -include netinet/tcp.h -include netdb.h -D_QNX_SOURCE -DZ_BUILD_LOG=0 -lsocket
+  -I"$CONFIG_DIR" -I"$SRC/include" -I"$ROOT/targets/zenoh-pico-upstream/compat" -DZENOH_LINUX -include sys/socket.h -include netinet/in.h -include netinet/tcp.h -include netdb.h -D_QNX_SOURCE -DZ_BUILD_LOG=0 -lsocket
 
 cp "$HERE"/seeds/* "$OUT/seeds/"

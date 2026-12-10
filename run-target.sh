@@ -44,5 +44,5 @@ rm -rf "$RES" && mkdir -p "$RES"
 scp -q -r "$HOST:$REMOTE/out/default/crashes" "$HOST:$REMOTE/out/default/hangs" \
   "$HOST:$REMOTE/out/default/fuzzer_stats" "$HOST:$REMOTE/fuzz.log" "$RES/" || true
 ssh -n "$HOST" "rm -rf $REMOTE"
-grep -E '^(run_time|execs_done|corpus_count|bitmap_cvg|saved_crashes|saved_hangs) ' "$RES/fuzzer_stats" || {
+grep -E '^(run_time|corpus_count|bitmap_cvg|saved_crashes|saved_hangs) ' "$RES/fuzzer_stats" || {
   echo "no stats; the fuzzer log ends with:"; tail -5 "$RES/fuzz.log"; exit 1; }

@@ -1,4 +1,6 @@
-# Pull requests to AFL++ (drafts, not opened)
+# Pull requests to other projects (drafts, not opened)
+
+## AFL++
 
 Two pull requests against AFL++'s `dev` branch, as its `CONTRIBUTING.md` asks.
 Both apply to `dev` at `3385f711` (2026-12-10). Each folder holds the commits as
@@ -13,7 +15,7 @@ Our `patches/0006` (retry a failed `fork()` in the fork server) is not offered: 
 works around a failure whose cause we have not found, and a maintainer would
 rightly ask for the cause first.
 
-## How to open them
+### How to open them
 
 They are opened from your own GitHub fork of AFL++. Nothing here does it for you.
 
@@ -41,7 +43,7 @@ assume it (without it `afl-tmin` crashes at exit on QNX).
 Before opening PR B, replace `A_NUMBER` in `pr-b.md` with PR A's number and
 `REPO_URL` with this repository's address.
 
-## How they were tested (2026-12-10)
+### How they were tested (2026-12-10)
 
 - Linux (Ubuntu 24.04, gcc 13.3, LLVM 18): `dev`, `dev` + PR A and `dev` + PR B
   each built with `make all` and gave the same 64 passed, 0 failed in
@@ -50,3 +52,29 @@ Before opening PR B, replace `A_NUMBER` in `pr-b.md` with PR A's number and
   patches) and `tests/upstream-checks.sh` gave 18 passed, 0 failed, 2 skipped.
 - Both series apply to `dev` one after the other with `git am`, and AFL++'s
   formatter (clang-format 18) leaves every changed C file unchanged.
+
+## COVESA dlt-daemon
+
+`dlt-daemon/0001-*.patch` with `pr-dlt.md`: a two-line fix for a read past the end of the
+payload in `dlt_message_argument_print_v2()`, found with this repository's fuzzer
+(`targets/dlt-daemon-upstream/`) on the QNX target. It applies to `master` at `16ddc26`.
+The same code in the v1 function is fixed by the open pull request COVESA/dlt-daemon#931,
+which this one does not touch.
+
+```sh
+git clone https://github.com/<you>/dlt-daemon && cd dlt-daemon
+git remote add upstream https://github.com/COVESA/dlt-daemon
+git fetch upstream master
+git switch -c fix-v2-hex64-bounds upstream/master
+git am /path/to/aflplusplus-qnx/upstream/dlt-daemon/*.patch
+git push -u origin fix-v2-hex64-bounds
+gh pr create --repo COVESA/dlt-daemon --base master --head <you>:fix-v2-hex64-bounds \
+  --title "fix(dlt_common): bounds-check 64-bit argument before read in dlt_message_argument_print_v2" \
+  --body-file /path/to/pr-dlt.md
+```
+
+Before opening it, replace `REPO_URL` in `pr-dlt.md` with this repository's address.
+
+How it was tested (2026-12-10): the fuzzer reported the read at `dlt_common.c:5460` on
+`master`; with the patch, all inputs it had saved run clean under AddressSanitizer on the QNX
+target.
