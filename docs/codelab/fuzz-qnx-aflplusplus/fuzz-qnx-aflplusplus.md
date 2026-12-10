@@ -524,13 +524,13 @@ copying afl-fuzz, the target and the seeds
 fuzzing fuzz_records_asan for 60s
 copying the results back
 replaying 2 crash(es)
-run_time 60, ..., corpus_count 22, edges_found 30, saved_crashes 2
+run_time 60, corpus_count 22, edges_found 30, saved_crashes 2
 
 2 crashes: AddressSanitizer: heap-buffer-overflow WRITE at records_parse (.../examples/records/records.c:29)
   at records_parse (.../examples/records/records.c:29)
   at LLVMFuzzerTestOneInput (.../examples/records/fuzz_records.c:6)
   ...
-  e.g. fuzz-fuzz_records_asan/crashes/id_000000,sig_06,src_000014,...
+  e.g. fuzz-fuzz_records_asan/crashes/id_000000*
 3 inputs timed out: fuzz-fuzz_records_asan/hangs
 
 FAILED: 2 crashes; results in fuzz-fuzz_records_asan
