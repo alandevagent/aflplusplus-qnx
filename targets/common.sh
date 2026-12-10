@@ -1,4 +1,4 @@
-# Shared by targets/*/build.sh. Source it after setting NAME, REPO and COMMIT.
+# Shared by targets/*/build.sh. Source it after setting NAME, and REPO and COMMIT for outside code.
 #
 # Usage of a target script: targets/<name>/build.sh [x86_64|aarch64le]
 # It needs ./build.sh to have run for the same variant, and the QNX SDP environment.
@@ -17,14 +17,16 @@ SRC=$WORK/src/$NAME
 [ -x "$AFL/afl-qcc" ] || { echo "error: run ./build.sh $VARIANT first" >&2; exit 2; }
 [ -n "${QNX_TARGET:-}" ] || { echo "error: source qnxsdp-env.sh first" >&2; exit 2; }
 
-# The port's source at a fixed commit.
-if [ ! -d "$SRC/.git" ]; then
-  git init -q "$SRC"
-  git -C "$SRC" remote add origin "$REPO"
-fi
-if [ "$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null)" != "$COMMIT" ]; then
-  git -C "$SRC" fetch -q --depth 1 origin "$COMMIT"
-  git -C "$SRC" checkout -q --force FETCH_HEAD
+# The port's source at a fixed commit (targets with code in this repo set no REPO).
+if [ -n "${REPO:-}" ]; then
+  if [ ! -d "$SRC/.git" ]; then
+    git init -q "$SRC"
+    git -C "$SRC" remote add origin "$REPO"
+  fi
+  if [ "$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null)" != "$COMMIT" ]; then
+    git -C "$SRC" fetch -q --depth 1 origin "$COMMIT"
+    git -C "$SRC" checkout -q --force FETCH_HEAD
+  fi
 fi
 
 mkdir -p "$OUT/seeds"
@@ -43,10 +45,12 @@ afl_build() {
   for a in "$@"; do
     case $a in *.c|*.cc|*.cpp) srcs+=("$a") ;; -l*|-L*|-Wl,*) libs+=("$a") ;; *) flags+=("$a") ;; esac
   done
+  # Workarounds only the ASan build needs; see the comments in each file.
+  qcc -Vgcc_nto"${VARIANT}" -c -O1 "$ROOT/targets/asan-tsd-shim.c" -o "$OUT/.shim-tsd.o"
+  shim=("$OUT/.shim-tsd.o")
   if [ "$lang" = c++ ]; then
-    # see libcxx-asan-shim.c; only the ASan build needs it
     qcc -Vgcc_nto"${VARIANT}" -c -O1 "$ROOT/targets/libcxx-asan-shim.c" -o "$OUT/.shim.o"
-    shim=("$OUT/.shim.o")
+    shim+=("$OUT/.shim.o")
   fi
   for mode in asan plain; do
     dir=$OUT/.obj-$mode && rm -rf "$dir" && mkdir -p "$dir"
@@ -63,6 +67,6 @@ afl_build() {
     fi
   done
   unset AFL_USE_ASAN
-  rm -rf "$OUT"/.obj-* "$OUT/.shim.o"
+  rm -rf "$OUT"/.obj-* "$OUT"/.shim*.o
   echo "built $OUT/$out"
 }

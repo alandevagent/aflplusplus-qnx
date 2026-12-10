@@ -43,9 +43,14 @@ scp -q -r "$HOST:$REMOTE/out" "$TMP/" || true
 ssh -n "$HOST" "rm -rf $REMOTE"
 
 # frames <file>: "function@file:line" for the target's own frames, innermost first.
+# Frames after #0 are return addresses: look up the byte before, which is in the call.
 asan_frames() {
-  grep -E "^ +#[0-9]+ 0x[0-9a-f]+ +\(.*/$BIN\+0x[0-9a-f]+\)" "$1" | sed -E 's/.*\+(0x[0-9a-f]+)\)$/\1/' |
-    "$NTO-addr2line" -f -C -s -e "$T/$BIN" | paste -d@ - -
+  grep -E "^ +#[0-9]+ 0x[0-9a-f]+ +\(.*/$BIN\+0x[0-9a-f]+\)" "$1" |
+    sed -E 's/^ +#([0-9]+) .*\+(0x[0-9a-f]+)\)$/\1 \2/' |
+    while read -r n off; do
+      [ "$n" -gt 0 ] && off=$(printf '0x%x' $((off - 1)))
+      echo "$off"
+    done | "$NTO-addr2line" -f -C -s -e "$T/$BIN" | paste -d@ - -
 }
 core_frames() {
   "$NTO-gdb" -q -batch -ex "set sysroot $QNX_TARGET/$VARIANT" -ex bt "$T/$BIN" "$1" 2>/dev/null |
@@ -58,7 +63,8 @@ for f in "$TMP"/out/*; do
   if [ "$MODE" = asan ]; then
     # (grep finding nothing must not end the script under set -e / pipefail: hence || true)
     kind=$(grep -m1 -oE 'ERROR: AddressSanitizer: [A-Za-z-]+' "$f" | awk '{print $3}' || true)
-    access=$(grep -m1 -oE '(READ|WRITE) of size [0-9]+' "$f" | sed 's/ of size /:/' || true)
+    # READ or WRITE, not the size: one bug overflows by different amounts
+    access=$(grep -m1 -oE '(READ|WRITE) of size [0-9]+' "$f" | awk '{print $1}' || true)
     [ -n "$kind" ] || kind="no-asan-report"
     kind="$kind${access:+ $access}"
     frames=$(asan_frames "$f" || true)

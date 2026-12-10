@@ -68,6 +68,31 @@ ssh qnxvm 'cd /tmp/afl && LD_LIBRARY_PATH=/tmp/afl/lib AFL_NO_UI=1 AFL_SKIP_CPUF
   the fuzzer keeps two alive (its fork server and the current child). With 4 GB our
   campaigns ran out of memory after a while.
 
+## Fuzz a resource manager
+
+Drivers and services on QNX are resource managers: processes that take `open`, `read`,
+`write` and `devctl` requests as messages. [`resmgr/`](resmgr) holds `rmfuzz`, a harness that
+runs your resource manager inside the fuzzed process and drives it with real messages, so the
+fuzzer sees the coverage of its handlers and ASan checks them. It comes with `ringdev`, an
+example resource manager with three bugs planted on purpose; the fuzzer finds the first within
+seconds. See [resmgr/README.md](resmgr/README.md).
+
+## Fuzz open-source libraries that QNX has ported
+
+[`targets/`](targets) has harnesses and pinned build scripts for open-source libraries as
+ported by [qnx-ports](https://github.com/qnx-ports): dlt-daemon, CANdb, zenoh-pico and cJSON.
+Each builds an ASan and a plain fuzzer.
+
+```sh
+targets/zenoh-pico/build.sh x86_64
+./run-target.sh zenoh-pico qnxvm 600 plain       # results in out/qnx-x86_64/results/
+./triage.sh zenoh-pico qnxvm out/qnx-x86_64/results/zenoh-pico-plain/crashes asan
+```
+
+`triage.sh` replays each crash with the ASan build and groups them by kind and location, or,
+for plain builds, reads the cores QNX's `dumper` writes with the SDK's `gdb`. Any findings
+go to the maintainers of that code first; none are published here.
+
 ## What the patches change
 
 1. **Build** (`GNUmakefile`): `make SYS=QNX` cross-compiles the fuzzer with `qcc`. QNX has no
