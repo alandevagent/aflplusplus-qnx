@@ -31,7 +31,9 @@ In this codelab you will:
 - write a fuzz harness for a small C library and fuzz it on a QNX target,
 - add AddressSanitizer so a one-byte heap overflow becomes a crash with a source line,
 - fix the bug and check the fuzzer no longer finds it,
-- fuzz a QNX resource manager through real `open`, `write` and `devctl` messages,
+- find a bug in a QNX resource manager that does not crash, with `rmsan`,
+- fuzz the resource manager through real messages and pulses, and see which findings an
+  ordinary user can reach,
 - (optional) do all of it with one command, for CI.
 
 ### What you'll need
@@ -369,8 +371,9 @@ exit 0 in 1s
 ...
 ```
 
-Each one finishes at once: these were slow starts of a new ASan process, not loops in the
-parser. A real hang would still be running when replayed.
+Each one finishes at once, so none is a loop in the parser: a real hang would still be running
+when replayed. In our setup such entries came with fuzzed processes that stayed stopped after
+an input in persistent mode (see "If afl-fuzz stops early"); why that happens is not established.
 
 Two habits make a clean run stronger:
 
@@ -385,9 +388,11 @@ and again after changes to the parser.
 
 ### If afl-fuzz stops early
 
-- `Unable to request new process from fork server (OOM?)` in the first second, with ASan
-  builds: this happened now and then in our setup, and its cause is not established. Delete the
-  output folder and run the command again. `qtk fuzz` (the optional step below) does that for you.
+- `Unable to request new process from fork server (OOM?)`, with ASan builds: in our setup,
+  fuzzed processes that stayed behind after a timeout used up the memory. Look for them with
+  `pidin family` and end them with `kill -9`, or add `AFL_FUZZER_LOOPCOUNT=1` to the command
+  so that each process runs one input and exits (much slower). `afl-qnx fuzz`, used later in
+  this codelab, ends them for you and resumes a session that stops making progress.
 - `No space left on device`: QNX images made with `mkqnximage` have a small `/data`, which
   holds `/tmp`. Delete old output folders in `/tmp/afl`.
 
@@ -403,15 +408,16 @@ can measure their coverage and ASan can check them.
 
 `resmgr/rmfuzz.c` is a harness that does this inside one process: it registers your resource
 manager's path, serves it from a thread, and turns each fuzz input into a sequence of calls on
-that path (open, write, read, lseek, devctl, close). Every call goes through the kernel as a
-real message and is handled by your own handlers.
+that path: open, write, read, devctl, close, but also messages whose header claims more data
+than was sent, pulses, `ionotify` and calls that give up after 10 ms. Every call goes through
+the kernel as a real message and is handled by your own handlers.
 
-The repository includes `ringdev`, an example resource manager that stores what you write and
-has three `devctl` commands, and three bugs planted on purpose. Describing it to `rmfuzz` takes
-one structure (`resmgr/example/fuzz_ringdev.c`):
+The repository includes `ringdev`, an example resource manager that stores what you write,
+with seven bugs planted on purpose. Describing it to `rmfuzz` takes one structure
+(`resmgr/example/fuzz_ringdev.c`):
 
 ```c
-static const int dcmds[] = {DCMD_RING_RESIZE, DCMD_RING_STATS, DCMD_RING_TAG, DCMD_RING_CLEAR};
+static const int dcmds[] = {DCMD_RING_RESIZE, DCMD_RING_STATS, DCMD_RING_TAG, DCMD_RING_CLEAR, DCMD_RING_WAIT};
 
 const struct rmfuzz_target rmfuzz_target = {
     .attach = ringdev_attach, /* calls resmgr_attach() for the path rmfuzz gives it */
@@ -425,122 +431,137 @@ const struct rmfuzz_target rmfuzz_target = {
 with one change: it adds the flags `rmfuzz` passes (`_RESMGR_FLAG_SELF`, without which QNX does
 not let a process open a path it registered itself).
 
-Build, fuzz and triage it with the scripts in the repository (from the repository's top
-folder):
+### A bug that does not crash
+
+Before fuzzing, look at the bug the fuzzer is best at finding here, because nothing else
+shows it. A `devctl` message has a header that says how many bytes of data follow. A client
+can send the header and fewer bytes. The resource manager's receive buffer is larger than the
+message, so a handler that trusts the header reads leftovers of earlier messages: no crash,
+and ASan is silent, because the read stays inside the buffer.
+
+`rmsan`, in `resmgr/rmsan.c`, marks the bytes the client did not send as off-limits for ASan
+while a handler runs. It is linked in with linker flags, with no change to the driver's
+source. `afl-qnx resmgr-check` starts a resource manager on the target, runs a client against
+it, and reports what was seen. `ringclient short` sends exactly such a short message (from the
+repository's top folder):
 
 ```bash
 cd ../..
 targets/ringdev/build.sh x86_64
-./run-target.sh ringdev qnxvm 90 asan
+T=out/qnx-x86_64/targets
+./afl-qnx resmgr-check $T/ringdev/ringdev.rmsan --push $T/ringdev/ringclient \
+  --wait-for /dev/rmcheck --client "./ringclient /dev/rmcheck short" --show-clients -- /dev/rmcheck
 ```
 
 ```text
-fuzzing ringdev (asan) on qnxvm for 90s
-run_time          : 90
-corpus_count      : 115
-bitmap_cvg        : 0.21%
-saved_crashes     : 14
-saved_hangs       : 0
+ringdev.rmsan on qnxvm: clients ran
+short resize           -1 Invalid argument
+close                  0
+1 distinct finding:
+  1. read past the received message (rmsan) in io_devctl (ringdev.c:146)  (1 time)
+     rmsan: read of 4 byte(s) at offset 16 of a message of which the client sent only 16 byte(s)
 ```
 
-`run-target.sh` does what you did by hand in the previous steps and copies the results to
-`out/qnx-x86_64/results/ringdev-asan/`. `triage.sh` replays every crash with the ASan build on
-the target, symbolises the stacks on the host and groups the crashes by place:
+The client sent 16 bytes; the handler at line 146 read 4 more. Run the same command with the
+corrected driver, `$T/ringdev-fixed/ringdev.rmsan`, and it says `rmsan and ASan reported
+nothing`. You can do this with any resource manager and its own clients or tests:
+`./afl-qnx resmgr-link --libs` prints the flags to link rmsan in.
+
+### Fuzz it
+
+`afl-qnx fuzz` does what you did by hand in the earlier steps, for a target folder in
+`targets/`: it builds, copies everything to the target, fuzzes under ASan with rmsan, replays
+every saved input, groups them by source line, makes each reproducer small with `afl-tmin`,
+and writes a report:
 
 ```bash
-./triage.sh ringdev qnxvm out/qnx-x86_64/results/ringdev-asan/crashes asan
+./afl-qnx fuzz ringdev --time 45
 ```
 
 ```text
-  1  heap-buffer-overflow WRITE
-     io_write@ringdev.c:65 serve@rmfuzz.c:72
-     e.g. id:000005
-  6  heap-buffer-overflow READ
-     io_devctl@ringdev.c:127 serve@rmfuzz.c:72
-     e.g. id:000000
-  7  global-buffer-overflow WRITE
-     io_devctl@ringdev.c:127 serve@rmfuzz.c:72
-     e.g. id:000002
+building ringdev ...
+fuzzing ringdev on qnxvm for 45 s ...
+grouping what was found ...
+making the reproducers small ...
+sending each finding from outside, as root and as an ordinary user ...
+target   ringdev (ASan + rmsan) on qnxvm, QNX 8.0.0
+fuzzed   51 s, corpus of 202 inputs
+found    5 distinct findings in 19 saved inputs
+   1. read past the received message (rmsan) in io_devctl (ringdev.c:146)
+      reachable without root: yes
+      out/qnx-x86_64/report/ringdev/reproducers/01-read-past-the-received-message-rmsan.bin (4 bytes)
+   2. global-buffer-overflow, write in io_devctl (ringdev.c:169)
+      reachable without root: yes
+      out/qnx-x86_64/report/ringdev/reproducers/02-global-buffer-overflow-write.bin (8 bytes)
+   3. heap-buffer-overflow, read in io_devctl (ringdev.c:169)
+      reachable without root: yes
+      out/qnx-x86_64/report/ringdev/reproducers/03-heap-buffer-overflow-read.bin (13 bytes)
+   4. heap-use-after-free, read in wake_waiters (ringdev.c:63)
+      reachable without root: yes
+      out/qnx-x86_64/report/ringdev/reproducers/04-heap-use-after-free-read.bin (7 bytes)
+   5. negative-size-param in on_expire (ringdev.c:235)
+      reachable without root: not shown from outside
+      out/qnx-x86_64/report/ringdev/reproducers/05-negative-size-param.bin (3 bytes)
+report   out/qnx-x86_64/report/ringdev/index.html
 ```
 
-Fourteen crashes, three distinct problems in two handlers:
+Your findings will differ: fuzzing is random, and a short run finds some of the seven bugs,
+not all. What the lines say:
 
-- `io_write@ringdev.c:65`: the write handler's capacity check is off by one.
-- `io_devctl@ringdev.c:127`: the `DCMD_RING_TAG` handler copies the client's whole message into
-  a 16-byte label. A long message overflows the label (`WRITE`); a short one makes it read past
-  the received data (`READ`).
+- **Finding 1** is the short message from the previous step, found by the fuzzer by itself.
+- **Findings 2 and 3**: the `DCMD_RING_TAG` handler copies the client's byte count into a
+  16-byte label. A long message overflows the label (`write`); a short one reads past the data.
+- **Finding 4**: a client waiting in `DCMD_RING_WAIT` gave up (every call gives up after
+  10 ms), and the driver kept it on its list of waiters after freeing its record.
+- **Finding 5**: the driver's expiry timer drops more bytes than are stored. Timers send
+  **pulses**; the harness sends pulses with every code the driver registered, so this path
+  runs without waiting for a timer.
+- **Reachable without root.** Inside the fuzzer the client is root, so every permission
+  check passes. `afl-qnx` therefore starts the driver on its own and sends each finding's
+  input again from outside, as an ordinary user (`on -u qnxuser`). *Yes* means any user who
+  can open the device can trigger it. Finding 5 needs a pulse, which only the driver's own
+  timer sends, so it is *not shown from outside*.
 
-To watch what one input does, run it with `RMFUZZ_DEBUG=1`, which prints each call
-`rmfuzz` makes and its result. Take the `io_write` crash (its `id` is in the triage output):
+Open `out/qnx-x86_64/report/ringdev/index.html` in a browser: each finding has its source
+lines, the stack, the reproducer's bytes and the command that replays it on the target.
 
-```bash
-scp out/qnx-x86_64/results/ringdev-asan/crashes/id:000005* qnxvm:/tmp/afl/crash
-scp out/qnx-x86_64/targets/ringdev/fuzz_ringdev qnxvm:/tmp/afl/
-ssh qnxvm 'cd /tmp/afl && od -A d -t x1 crash; RMFUZZ_DEBUG=1 LD_LIBRARY_PATH=/tmp/afl/lib on -ad ./fuzz_ringdev crash 2>&1 | head -8'
-```
-
-```text
-0000000 02 41 00 03 62 63 f8 03 03 10 00
-0000011
-rmfuzz: dispatch_create
-rmfuzz: attach
-rmfuzz: dispatch_context_alloc
-rmfuzz: open /dev/rmfuzz.359800858 = 4 (ok)
-=================================================================
-==359800858==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x00000af016e0 at pc 0x000008053584 bp 0x000000182cf0 sp 0x000000182cd0
-WRITE of size 1 at 0x00000af016e0 thread T1
-```
-
-The input is one operation: `02` is a `write` on the first file descriptor, `41 00` its
-length (65 bytes, filled with zeros after the input's last byte). The write never returns:
-ASan stops the resource manager's thread (`T1`) inside `io_write`, which accepts one byte
-more than the ring holds. `resmgr/README.md` describes every operation byte.
-
-To fuzz your own resource manager, follow the three steps in `resmgr/README.md`: split the
-`resmgr_attach()` call out of `main()`, write the `rmfuzz_target` structure, and build it like
-`targets/ringdev/build.sh` does.
+To fuzz your own resource manager, follow the steps in `resmgr/README.md`: split the
+`resmgr_attach()` call out of `main()`, write the `rmfuzz_target` structure, and add a
+`targets/<name>/build.sh` like `targets/ringdev/build.sh`.
 
 ---
 
 ## One command, for CI (optional)
-Duration: 4:00
+Duration: 3:00
 
-[qtk](https://github.com/alanahmet/qtk), the QNX Target Kit, wraps the steps above in one
-command: it copies the fuzzer, the program, the ASan runtime and the seeds, fuzzes, copies the
-results back, replays each crash and groups them by source line. It exits 1 if anything
-crashed, and writes JUnit XML for CI:
-
-Install qtk as its README describes, tell it about your target once, and fuzz the ASan build
-of the records parser (from the repository's top folder, with the bug back in):
+`afl-qnx fuzz` ends with exit status 1 when it found something, and writes a JUnit file next
+to the HTML report, so a CI job can fuzz on a QNX target for a fixed time and fail:
 
 ```bash
-qtk target add vm qnxvm
-qtk fuzz examples/records/fuzz_records_asan --seeds examples/records/seeds --time 60 \
-  --afl-fuzz out/qnx-x86_64/target/bin/afl-fuzz --junit fuzz.xml
+./afl-qnx fuzz records --time 60; echo "exit status $?"
 ```
 
 ```text
-copying afl-fuzz, the target and the seeds
-fuzzing fuzz_records_asan for 60s
-copying the results back
-replaying 2 crash(es)
-run_time 60, corpus_count 22, edges_found 30, saved_crashes 2
-
-2 crashes: AddressSanitizer: heap-buffer-overflow WRITE at records_parse (.../examples/records/records.c:29)
-  at records_parse (.../examples/records/records.c:29)
-  at LLVMFuzzerTestOneInput (.../examples/records/fuzz_records.c:6)
-  ...
-  e.g. fuzz-fuzz_records_asan/crashes/id_000000*
-3 inputs timed out: fuzz-fuzz_records_asan/hangs
-
-FAILED: 2 crashes; results in fuzz-fuzz_records_asan
+building records ...
+fuzzing records on qnxvm for 60 s ...
+grouping what was found ...
+making the reproducers small ...
+target   records (ASan) on qnxvm, QNX 8.0.0
+fuzzed   62 s, corpus of 28 inputs
+found    1 distinct finding in 6 saved inputs
+   1. heap-buffer-overflow, write in records_parse (records.c:29)
+      out/qnx-x86_64/report/records/reproducers/01-heap-buffer-overflow-write.bin (7 bytes)
+report   out/qnx-x86_64/report/records/index.html
+exit status 1
 ```
 
-The exit code is 1, so a CI job fails, and `fuzz.xml` has one failed test case per crash site.
-The crash files are renamed (`:` becomes `_`) so they can also be copied to Windows.
+`out/qnx-x86_64/report/records/junit.xml` has one failed test case per finding. The corpus
+the fuzzer built is kept in `out/qnx-x86_64/corpus/records/`, and the next run starts from it.
+After a fix, `./afl-qnx replay records out/qnx-x86_64/report/records/reproducers/*` runs the
+saved reproducers on the target and says whether each still shows its finding.
 
-`qtk doctor` checks that the target and your host have what this needs (SSH, memory, the SDK
-tools, `afl-fuzz`).
+[qtk](https://github.com/alanahmet/qtk), the QNX Target Kit, has a `qtk fuzz` command that
+runs one program from Windows or Linux, with the same JUnit output.
 
 ---
 
@@ -564,7 +585,9 @@ You fuzzed C code and a resource manager on a QNX 8.0 target. You:
 - wrote a libFuzzer-style harness and ran `afl-fuzz` on the target,
 - used AddressSanitizer and the SDK's `addr2line` to turn a crash into a source line,
 - checked a fix by fuzzing again,
-- fuzzed a resource manager's message handlers with `rmfuzz`.
+- found a resource-manager bug that does not crash with `rmsan`,
+- fuzzed a resource manager's message handlers with `rmfuzz` and `afl-qnx`, and checked which
+  findings an ordinary user can reach.
 
 ### Learn more
 

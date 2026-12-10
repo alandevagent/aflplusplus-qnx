@@ -26,6 +26,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -33,6 +34,13 @@ from xml.sax.saxutils import escape, quoteattr
 ROOT = Path(__file__).resolve().parent
 TIMEOUT_MS = 2000  # per input; an ASan fork server sometimes has to retry fork()
 MAX_SESSIONS = 6   # afl-fuzz is started again this often if it stops before its time
+# In our setup, persistent mode (many inputs per fuzzed process, the process stopped with
+# SIGSTOP between them) sometimes left a stopped process behind after a timeout; under ASan
+# each holds about 1.8 GB, and after a few the fork server's fork() failed for lack of memory.
+# The watchdog ends such processes. --one-input avoids them instead (one input per process,
+# no stopped processes), which is much slower.
+ONE_INPUT = "AFL_FUZZER_LOOPCOUNT=1"
+STALL_SECONDS = 150  # no progress for this long: the session is stopped and resumed
 # afl-fuzz's own ASan options, needed when a target adds one of its own (asan-options)
 AFL_ASAN_OPTIONS = (
     "abort_on_error=1:symbolize=0:detect_leaks=0:malloc_context_size=0:allocator_may_return_null=1:"
@@ -192,7 +200,7 @@ def preflight(build, target, asan, need_afl=True):
 
 # ---------------------------------------------------------------- the campaign
 
-def campaign(build, target, seconds, asan):
+def campaign(build, target, seconds, asan, one_input=False):
     """Fuzzes for `seconds` on the target. Returns what is needed to report."""
     remote = f"/tmp/afl-qnx/{build.name}"
     binary = build.binary(plain=not asan)
@@ -210,6 +218,8 @@ def campaign(build, target, seconds, asan):
     target.push([build.libasan], f"{remote}/lib")
     target.push(seeds + kept, f"{remote}/in")
     env = "AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 AFL_AUTORESUME=1 AFL_SKIP_CRASHES=1"
+    if one_input:
+        env += " " + ONE_INPUT
     prefix = ""
     if asan:
         env += f" LD_LIBRARY_PATH={remote}/lib"
@@ -224,15 +234,21 @@ def campaign(build, target, seconds, asan):
     start = time.time()
     deadline = start + seconds
     sessions = quick_ends = 0
+    stalls = []
     while sessions < MAX_SESSIONS:
         left = int(deadline - time.time())
         if left < 5 and sessions > 0:
             break
         sessions += 1
         began = time.time()
+        stop = threading.Event()
+        watch = threading.Thread(target=watchdog, args=(target, remote, binary.name, stop, stalls), daemon=True)
+        watch.start()
         # afl-fuzz resumes its own output directory (AFL_AUTORESUME), so nothing found is lost
         target.sh(f"cd {remote} && {env} {prefix}./afl-fuzz -m none -t {TIMEOUT_MS} {use_dict}"
                   f"-i in -o out -V {max(left, 5)} -- ./{binary.name} >> fuzz.log 2>&1", check=False)
+        stop.set()
+        watch.join()
         if time.time() >= deadline - 5:
             break
         quick_ends = quick_ends + 1 if time.time() - began < 15 else 0
@@ -263,10 +279,75 @@ def campaign(build, target, seconds, asan):
     return {
         "seconds": int(time.time() - start),
         "sessions": sessions,
+        "stalls": sum(1 for x in stalls if x == "stall"),
+        "left_behind": sum(1 for x in stalls if x == "left behind"),
         "corpus": int(stats.get("corpus_count", 0)),
         "mode": ("ASan + rmsan" if rmsan else "ASan") if asan else "no sanitizer",
         "remote": remote,
     }
+
+
+def fuzzed_processes(target, binary_name):
+    """{pid: (parent, states, cpu time)} for the fuzzed program's processes on the target."""
+    out = target.sh(f"pidin family | grep -F ' ./{binary_name}' ; echo ----; "
+                    f"pidin -F '%a %N %J %u %v' | grep -F ' {binary_name} '; true", check=False, timeout=30)
+    family, _, times = out.partition("----")
+    procs = {}
+    for line in family.splitlines():
+        f = line.split()
+        if len(f) >= 5 and f[0].isdigit() and f[4].isdigit():
+            procs[int(f[0])] = [int(f[4]), set(), ""]
+    for line in times.splitlines():
+        f = line.split()
+        if len(f) >= 5 and f[0].isdigit() and int(f[0]) in procs:
+            entry = procs[int(f[0])]
+            entry[1].add(f[2])
+            entry[2] = f[3] + "/" + f[4]
+    return procs
+
+
+def watchdog(target, remote, binary_name, stop, events):
+    """Looks after a running session.
+
+    - A child of the fork server that stays stopped and uses no CPU between two looks 5 s apart
+      was left behind (see ONE_INPUT): it is ended, so that its memory is free for the next
+      fork(). Looking every 20 s was too slow: three were left behind within that time.
+    - A session that makes no progress is stopped, so that it is resumed. afl-fuzz rewrites
+      fuzzer_stats every minute: if it has not, or the number of runs in it has not changed
+      between two writes, the session is stuck. In our setup this happened with the fork server
+      and its child blocked; the cause is not established."""
+    seen = None  # (last_update, runs) at the previous write
+    since = time.time()
+    before = {}
+    tick = 0
+    while not stop.wait(5):
+        procs = fuzzed_processes(target, binary_name)
+        servers = {pid for pid, (parent, _, _) in procs.items() if parent not in procs}
+        stale = [pid for pid, (parent, states, cpu) in procs.items()
+                 if parent in servers and states == {"STOPPED"} and before.get(pid) == ("STOPPED", cpu)]
+        if stale:
+            events.extend(["left behind"] * len(stale))
+            target.sh("kill -9 " + " ".join(map(str, stale)) + " > /dev/null 2>&1; true", check=False, timeout=30)
+        before = {pid: ("STOPPED", cpu) for pid, (_, states, cpu) in procs.items() if states == {"STOPPED"}}
+        tick += 1
+        if tick % 4:
+            continue  # progress is looked at every 20 s
+
+        out = target.sh(f"date +%s; grep -E '^(last_update|execs_done) ' {remote}/out/default/fuzzer_stats "
+                        "2>/dev/null; true", check=False, timeout=30)
+        values = dict(re.findall(r"^(\w+)\s*:\s*(\d+)", out, re.M))
+        now = re.match(r"\s*(\d+)", out)
+        if not now or "last_update" not in values:
+            continue  # not written yet, or the target did not answer
+        update, runs = int(values["last_update"]), values.get("execs_done")
+        if seen and update != seen[0]:
+            since = 0 if runs == seen[1] else time.time()
+        if seen is None or update != seen[0]:
+            seen = (update, runs)
+        if int(now.group(1)) - update > STALL_SECONDS or time.time() - since > STALL_SECONDS:
+            events.append("stall")
+            target.sh(f"slay -f -s SIGKILL afl-fuzz {binary_name} > /dev/null 2>&1; true", check=False, timeout=30)
+            return
 
 
 # ---------------------------------------------------------------- grouping
@@ -286,7 +367,10 @@ def symbolise(build, binary, offsets):
 
 def read_report(build, binary, text):
     """One sanitizer report -> kind, detail and the frames in the code under test."""
-    kind = re.search(r"ERROR: AddressSanitizer: ([\w-]+)", text)
+    # ASan's SUMMARY line names the kind in every report; its ERROR line does not always
+    # ("requested allocation size ... exceeds ...", "failed to allocate ...")
+    kind = (re.search(r"^SUMMARY: AddressSanitizer: ([\w-]+)", text, re.M)
+            or re.search(r"ERROR: AddressSanitizer: ([\w-]+)", text))
     access = re.search(r"^(READ|WRITE) of size (\d+)", text, re.M)
     rmsan = re.search(r"^rmsan: read.*$", text, re.M)
     offsets = []
@@ -540,8 +624,12 @@ def write_html(build, data):
              ("Build", data["mode"]), ("Fuzzed for", f"{data['seconds']} s"),
              ("Corpus", f"{plural(data['corpus'], 'input')} that reach different code, kept for the next run"),
              ("Saved by the fuzzer", f"{plural(data['saved'], 'input')}, grouped below into {len(found)}")]
+    if data.get("left_behind"):
+        facts.append(("Stopped processes ended", f"{data['left_behind']}: left behind by persistent mode "
+                                                 "(see afl-qnx, ONE_INPUT)"))
     if data["sessions"] > 1:
-        facts.append(("Sessions", f"{data['sessions']}: the fuzzer stopped early and was started again "
+        why = "stopped making progress" if data.get("stalls") else "stopped early"
+        facts.append(("Sessions", f"{data['sessions']}: the fuzzer {why} and was started again "
                                   "from where it was"))
     if data["unreproduced"]:
         facts.append(("Not reproduced", f"{plural(data['unreproduced'], 'saved input')} ran clean when replayed alone"))
@@ -634,7 +722,7 @@ def cmd_fuzz(args):
         say(f"building {name} ...")
         run([str(ROOT / "targets" / name / "build.sh"), args.variant])
     say(f"fuzzing {name} on {args.host} for {args.time} s ...")
-    result = campaign(build, target, args.time, asan=not args.plain)
+    result = campaign(build, target, args.time, asan=not args.plain, one_input=args.one_input)
     remote = result.pop("remote")
     say("grouping what was found ...")
     findings, saved, unreproduced = group(build, target, remote)
@@ -805,6 +893,8 @@ def main():
     s.add_argument("--plain", action="store_true",
                    help="fuzz the build without sanitizers (findings are still grouped with the ASan build)")
     s.add_argument("--no-build", action="store_true", help="use what the last build made")
+    s.add_argument("--one-input", action="store_true",
+                   help="one input per fuzzed process: slower, but no stopped processes (see ONE_INPUT)")
     s.add_argument("--no-minimise", action="store_true", help="keep reproducers as the fuzzer saved them")
     s.add_argument("--no-reach", action="store_true",
                    help="resource managers: do not replay findings from outside as an ordinary user")

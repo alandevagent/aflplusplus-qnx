@@ -4,11 +4,11 @@ Paste each section into the matching Devpost field. Replace `REPO_URL`, `QTK_URL
 and `CODELAB_PR_URL` once they exist.
 
 ## Project name
-AFL++ for QNX 8.0
+AFL++ for QNX: fuzz drivers where they run
 
 ## Elevator pitch (one line, ≤ 200 characters)
-AFL++, a widely used open-source fuzzer, ported to QNX 8.0: fuzz C/C++ libraries and QNX
-resource managers on the target, with AddressSanitizer and crash triage to source lines.
+AFL++ ported to QNX 8.0, plus rmsan: fuzz and check QNX resource managers through real
+messages, with ASan, a bounds check for client messages, and "reachable without root".
 
 ## Category
 Open-Source Contribution & Ports
@@ -16,113 +16,128 @@ Open-Source Contribution & Ports
 ## About the project
 
 ### Inspiration
-Code that parses input from outside (CAN frames, log messages, network packets, `devctl`
-requests) is where memory bugs hide, and unit tests only check the inputs someone thought of.
-Fuzzing finds the rest, and automotive cybersecurity work (ISO/SAE 21434) recommends it. But
-AFL++, a widely used fuzzer, had no QNX support: its v5.03c source does not mention
-QNX. So QNX code could not be fuzzed with AFL++ on the target, with QNX's libc, kernel and message passing.
+On QNX, drivers and services are resource managers: ordinary processes that parse whatever
+their clients send. QNX's own security guide warns that a message's length fields come from
+the client and cannot be trusted. Regulated markets that QNX serves ask for fuzz testing: the
+FDA's February 2026 premarket cybersecurity guidance asks medical-device makers for evidence
+of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
 
 ### What it does
-- **A port of AFL++ v5.03c to QNX 8.0** as six small patches and one build script.
-  `./build.sh x86_64` fetches the pinned upstream commit, applies the patches and builds:
-  - `afl-qcc` / `afl-q++` for the host: compile with QNX's `qcc` and add AFL++'s instrumentation
-    (its GCC plugin, built against the plugin headers that ship with the SDK's GCC 12.2);
-  - `afl-fuzz`, `afl-showmap`, `afl-tmin`, `afl-cmin`, `afl-analyze` for the target.
-- **AddressSanitizer on QNX**: `AFL_USE_ASAN=1` links the SDK's sanitizer runtimes, which `qcc`
-  does not add by itself; the fuzzer runs under `on -ad`, which ASan on QNX needs.
-- **Fuzzing QNX resource managers** (`resmgr/rmfuzz.c`): the harness registers your resource
-  manager's path inside the fuzzed process, serves it from a dispatch thread, and turns each
-  input into `open`, `read`, `write`, `lseek`, `devctl` and `close` calls. Every call goes
-  through the kernel as a real message to your own handlers, so the fuzzer sees their coverage
-  and ASan checks them. Plugging in a resource manager takes one struct.
-- **Triage**: `triage.sh` replays each crash on the target and groups the crashes into
-  distinct bugs with source lines, using the SDK's `addr2line`, or `dumper`'s cores and the
-  SDK's `gdb`.
-- **Ready-made targets** for open-source libraries that QNX has ported (dlt-daemon, CANdb,
-  zenoh-pico, cJSON).
-- **A codelab** in the qnx/codelabs format: build the port, fuzz a library, find a bug with
-  ASan, fix it, fuzz a resource manager.
-- **One command for CI** through our second entry, qtk: `qtk fuzz` runs a session on the
-  target and fails the build with a JUnit report if anything crashed.
+- **AFL++ v5.03c on QNX 8.0**, as six small patches and a build script. `afl-qcc` instruments
+  with QNX's `qcc` on the host; `afl-fuzz` runs on the target, so code is tested with QNX's
+  libc, kernel and message passing, under AddressSanitizer.
+- **`afl-qnx`, one front-end.** `afl-qnx fuzz <target>` checks the setup and says what to fix,
+  builds, fuzzes on the target, starts the fuzzer again if a session stops early, replays every
+  saved input under ASan, groups them into distinct findings at source lines, minimises a
+  reproducer for each with `afl-tmin` on the target, and writes an HTML report, JUnit and JSON.
+  Exit status 1 on findings, for CI.
+- **Resource managers fuzzed through the kernel.** `rmfuzz` runs a driver's own handlers in the
+  fuzzed process and drives them with real messages: `open`/`read`/`write`/`devctl`, raw
+  messages whose header claims more than was sent, `_IO_MSG`, `ionotify`, `O_NONBLOCK`, and
+  pulses for every code the driver registered, so timer and interrupt paths run with no
+  hardware. Every call has a 10 ms timeout, so parked clients and unblock handlers run too.
+- **rmsan, a message-bounds sanitizer.** A handler that reads more of its message than the
+  client sent reads leftovers of earlier messages: nothing crashes and plain ASan is silent,
+  because the read stays inside the receive buffer. rmsan poisons the bytes the kernel did not
+  deliver while a handler runs, so such a read is reported with the byte counts and the source
+  line. It is linked in with `--wrap` flags, **no source change**, and works without the
+  fuzzer: `afl-qnx resmgr-check` runs a driver with its ordinary clients and tests.
+- **Reachable without root?** Inside the fuzzer the client is root, so every permission check
+  passes. `afl-qnx` sends each finding again from outside, to the driver started on its own,
+  as root and as an ordinary user (`on -u`), and the report says yes, no, or not shown from
+  outside (findings that need the driver's own pulses).
+- **Upstream contributions**, ready as pull requests: QNX support and an `unlink(NULL)` fix
+  for AFL++; a two-line fix for a read past the payload in COVESA dlt-daemon, found on the QNX
+  target; AFL++ build files for qnx-ports/build-files.
+- **A codelab** in the qnx/codelabs format, and a page on how resource managers break and
+  which tool finds each kind.
 
 ### Where the QNX-specific parts are (for judges)
-- `patches/0001` and `0002`: cross-compiling `afl-fuzz` with `qcc`; QNX has no SysV shared
-  memory, so AFL++ uses its `shm_open` mode; no `<endian.h>`, `d_type` or `syscall()`.
-- `patches/0003` and `0005`: `afl-cc` runs on the build host, so it now recognises QNX's
-  compilers (`qcc`, `q++`, `nto*-gcc`), leaves out `-ldl`, and links the sanitizer runtimes.
-- `patches/0004`: a bug the port exposed (`unlink(NULL)` in `afl-tmin` and `afl-analyze`
-  exit handlers), fixed for every platform.
-- `patches/0006`: the fork server retries a failed `fork()` (seen in our setup; cause not
-  established).
-- `resmgr/`: the resource-manager harness and `ringdev`, an example resource manager with three
-  planted bugs. Its README explains the QNX parts: `_RESMGR_FLAG_SELF`, and a dispatch thread
-  that only lives during each input, because AFL++'s persistent mode stops the process between
-  inputs.
-- `run-target.sh`, `triage.sh`, `targets/common.sh`: ASan on QNX (`on -ad`, the SDK's
-  `libasan` copied over, no core dumps of 1.8 GB ASan processes on a small `/data`).
-- `tests/upstream-checks.sh`: AFL++'s own checks, compiled on the host and run on the target.
-- `docs/codelab/fuzz-qnx-aflplusplus/`: the codelab.
+- `resmgr/rmfuzz.c`: `_RESMGR_FLAG_SELF`, raw `MsgSendv` with claimed lengths, pulses through
+  a wrapped `pulse_attach()`, `TimerTimeout` on every call, a dispatch thread that lives only
+  during an input (AFL++'s persistent mode stops the process between inputs), and a replay
+  mode that sends inputs to a normally started driver as any user.
+- `resmgr/rmsan.c`: poisons `ctp->msg` past `ctp->info.msglen`; follows `MsgRead*`,
+  `resmgr_msgread*`, `resmgr_msgget*` and `resmgr_msg_again()` (a parked client's message is
+  reloaded into the buffer, so the length then comes from `MsgInfo()`'s `srcmsglen`).
+- `patches/`: `qcc` cross-builds, `shm_open` instead of SysV shared memory, QNX's compilers in
+  `afl-cc`, sanitizer runtimes, a fork retry; plus an `unlink(NULL)` fix the port exposed.
+- `afl-qnx`: ASan on QNX (`on -ad`, the SDK's `libasan`, no cores of 1.8 GB processes), the
+  SDK's `addr2line`, `on -u` for the unprivileged replay.
+- `docs/resmgr-bug-classes.md`: seven ways a resource manager breaks, each with QNX's correct
+  call and a planted example in `ringdev`, and an honest "not covered" list.
+- `ports/AFLplusplus`: build files in the qnx-ports layout.
 
 ### How we built it
 - **Target:** QNX SDP 8.0 on Ubuntu 24.04 under WSL 2; a QNX 8.0 x86_64 image from
-  `mkqnximage` in QEMU/KVM, with 4 CPUs and 8 GB of RAM.
-- **Upstream first:** the repository is a set of patches against a pinned AFL++ commit, not a
-  fork, so each change is small, explained, and ready to offer upstream.
-- **Checked on the device:** AFL++'s own test scripts were split so compiling happens on the
-  host and running on the QNX target, and give 18 passed, 0 failed, 2 skipped (the two skipped
-  checks need Python or bash, which the QEMU image lacks).
-- **Every claim from a run:** the codelab was followed step by step from a fresh clone against
-  the QEMU target, and its outputs come from that run.
-- **Built with Claude Code**, with a skill that records every QNX fact we verified on the VM.
+  `mkqnximage` in QEMU/KVM, 4 CPUs and 8 GB of RAM.
+- **Upstream first:** a set of patches against a pinned AFL++ commit, not a fork.
+- **Checked on the device:** AFL++'s own checks, split into a host half and a target half,
+  give 18 passed, 0 failed, 2 skipped on QNX. `resmgr/test.sh` checks every planted bug and
+  the corrected driver on the target.
+- **Real third-party code:** the dev-can-linux CAN driver (GPL-2.0) runs its own test suite
+  under rmsan with no report and the same results as its build without rmsan.
+
+### Built with an AI agent, and how
+This was built with Claude Code as the engineer at the keyboard, under rules we set:
+- **No QNX fact without checking it.** Every QNX behaviour we rely on (`_RESMGR_FLAG_SELF`,
+  what `timeout` returns, which users the image has, how `on -u` sets the group) was tried on
+  the target first and written into a notes file the agent reads before acting.
+- **Real code corrected the tool.** Run on the CAN driver, rmsan reported a read that was not
+  a bug: the driver re-runs parked readers with `resmgr_msg_again()`, which reloads the client's
+  message into the buffer. rmsan now follows that call; the driver's tests then gave no report.
+- **A sceptical reviewer.** A second agent that had not seen the work scored the plan against
+  the judging criteria three times; its corrections were adopted, and claims it found too
+  strong were cut.
+- **What the agent got wrong**, and was caught: claims written before they were measured, a
+  campaign result read from a binary that had not been relinked, and three standards citations
+  in a draft, of which only the FDA one could be confirmed from the source; the others were
+  removed.
 
 ### Challenges we ran into
-- **No SysV shared memory.** AFL++'s coverage map normally uses `shmget`; on QNX the port uses
-  AFL++'s POSIX `shm_open` mode.
-- **The compiler wrapper describes the wrong machine.** `afl-cc` runs on the Linux host, so its
-  `#ifdef`s say Linux while the output is for QNX: it had to recognise QNX's compilers itself.
-- **Resource managers and persistent mode.** With the dispatch thread alive when AFL++ stops
-  the process between inputs, the fuzzer lost track of the stopped process and started a new
-  one for every input. The harness now runs the dispatch thread only during an input.
+- **No SysV shared memory**, so AFL++ uses its POSIX `shm_open` mode.
+- **The compiler wrapper describes the wrong machine:** `afl-cc` runs on the Linux host and
+  had to recognise QNX's compilers itself.
+- **Persistent mode and threads:** with the dispatch thread alive when AFL++ stops the process
+  between inputs, the fuzzer lost track of it. The harness runs the thread only during an input.
 - **A process cannot open its own path** unless `resmgr_attach()` gets `_RESMGR_FLAG_SELF`.
-- **ASan processes are large** (about 1.8 GB each in our setup, two alive while fuzzing): core dumps
-  filled the target's disk, so triage turns them off, and the VM needs 8 GB.
-- **A fork server that sometimes stopped at once.** In our setup some ASan sessions ended in
-  their first second with "Unable to request new process from fork server". Patch 6 retries
-  the `fork()`, which made it rare, and `qtk fuzz` restarts such a session. The cause is not
-  established, and we say so.
-- **Following our own codelab** caught two mistakes before readers could: `scp` cannot replace
-  a program that has just run on QNX, so the "fix" step was silently fuzzing the old binary;
-  and code addresses change with every build, so the `addr2line` step now uses the reader's
-  own offsets.
+- **ASan processes are large** (about 1.8 GB each in our setup), so cores are turned off and
+  the VM needs 8 GB.
+- **Sessions that stopped with "Unable to request new process from fork server".** We
+  measured it instead of guessing: in persistent mode, a fuzzed process sometimes stayed
+  behind after a recorded timeout, each holding about 1.8 GB under ASan, until `fork()` had
+  too little memory. One input per process avoided it but was much slower, so `afl-qnx`
+  keeps persistent mode and its watchdog ends such processes, and resumes any session that
+  stops making progress. Why the process is left behind is not established, and we say so.
 
 ### Accomplishments that we're proud of
-- AFL++'s own checks pass on QNX: 18 passed, 0 failed, 2 skipped.
-- Resource managers fuzzed through real kernel messages with coverage of their handlers: in a
-  10-minute ASan run the fuzzer found 2 of the 3 bugs planted in `ringdev` (the first after
-  2 seconds), and the fixed build stayed clean in a 10-minute campaign.
-- A codelab that takes a reader from nothing to a fuzzed library and a fuzzed resource manager,
-  checked step by step on QNX.
+- rmsan: a bug class that a crash signal and plain ASan do not show, found by the fuzzer and
+  by ordinary tests, on unchanged sources.
+- One command fuzzes our example driver and reports each bug at its source line, with a
+  minimised reproducer and whether a client without root can reach it; the corrected driver
+  comes out clean.
+- A fix for a third-party project found on QNX, and AFL++'s own checks passing on QNX.
 
 ### What we learned
-How AFL++'s fork server, persistent mode and shared memory work, what changes on a
-microkernel where drivers are ordinary processes, and how QNX's resource-manager framework,
-`dumper` and the SDK's sanitizers behave under a fuzzer.
+How QNX's resource-manager library receives, reloads and replies to messages; why a driver
+being an ordinary process makes it fuzzable; and how AFL++'s fork server and persistent mode
+behave on a microkernel.
 
 ### What's next
-- Offer the patches to AFL++ upstream.
+- Get the AFL++ pull requests merged, then the qnx-ports build files out of draft.
 - Run on aarch64 hardware (it builds; we had no aarch64 target).
-- Establish the cause of the occasional fork-server stop at session start.
-- Harnesses for more open-source libraries, with any findings going to their maintainers first.
+- Cover what is listed as not covered: combined messages, several clients at once, directory
+  and mount managers.
+- Find out why persistent mode leaves a stopped process behind, so it can be used again.
 
 ## Built with
-c, qnx, qnx-sdp-8.0, qcc, aflplusplus, gcc-plugin, addresssanitizer, gdb, addr2line, qemu, wsl, bash, claude-code
+c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qemu, wsl, bash, claude-code
 
 ## Links
 - Code: REPO_URL (AGPL-3.0, the same as AFL++)
 - Codelab PR: CODELAB_PR_URL
-- Companion tool: QTK_URL (`qtk fuzz`)
 - Video: VIDEO_URL
 
 ## Note on QNX results
-All figures above are about software we fuzzed (our examples and open-source libraries). We
+All results above are about software we fuzzed (our examples and open-source code). We
 publish no performance or functional evaluations of QNX itself.
