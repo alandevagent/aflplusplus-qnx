@@ -30,7 +30,7 @@ echo "   With rmsan linked in (no change to the driver's source):"
 show ./afl-qnx resmgr-check "$T/ringdev/ringdev.rmsan" "${CLIENT[@]}" -- /dev/ringdemo
 
 step "3. The fuzzer finds it by itself, and says who can reach it"
-show ./afl-qnx fuzz ringdev --time 120 --host "$HOST"
+show ./afl-qnx fuzz ringdev --time 120 --fresh --host "$HOST"
 
 step "4. In CI: a JUnit file and a failing exit status"
 show head -12 out/qnx-x86_64/report/ringdev/junit.xml

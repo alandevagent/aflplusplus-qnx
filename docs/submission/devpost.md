@@ -4,7 +4,7 @@ Paste each section into the matching Devpost field. Replace `REPO_URL`, `QTK_URL
 and `CODELAB_PR_URL` once they exist.
 
 ## Project name
-AFL++ for QNX: fuzz drivers where they run
+AFL++ for QNX: fuzz resource managers on the QNX target
 
 ## Elevator pitch (one line, ≤ 200 characters)
 AFL++ ported to QNX 8.0, plus rmsan: fuzz and check QNX resource managers through real
@@ -34,7 +34,7 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
 - **Resource managers fuzzed through the kernel.** `rmfuzz` runs a driver's own handlers in the
   fuzzed process and drives them with real messages: `open`/`read`/`write`/`devctl`, raw
   messages whose header claims more than was sent, `_IO_MSG`, `ionotify`, `O_NONBLOCK`, and
-  pulses for every code the driver registered, so timer and interrupt paths run with no
+  pulses for every code the driver registered, so timer and interrupt events that reach the driver as pulses run with no
   hardware. Every call has a 10 ms timeout, so parked clients and unblock handlers run too.
 - **rmsan, a message-bounds sanitizer.** A handler that reads more of its message than the
   client sent reads leftovers of earlier messages: nothing crashes and plain ASan is silent,

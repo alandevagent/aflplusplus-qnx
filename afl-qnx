@@ -200,13 +200,13 @@ def preflight(build, target, asan, need_afl=True):
 
 # ---------------------------------------------------------------- the campaign
 
-def campaign(build, target, seconds, asan, one_input=False):
+def campaign(build, target, seconds, asan, one_input=False, fresh=False):
     """Fuzzes for `seconds` on the target. Returns what is needed to report."""
     remote = f"/tmp/afl-qnx/{build.name}"
     binary = build.binary(plain=not asan)
     seed_dir = build.dir / "seeds"
     seeds = [p for p in seed_dir.iterdir() if p.is_file()] if seed_dir.is_dir() else []
-    kept = list(build.corpus.iterdir()) if build.corpus.is_dir() else []
+    kept = list(build.corpus.iterdir()) if build.corpus.is_dir() and not fresh else []
     if not seeds and not kept:
         raise Problem(f"{seed_dir} is empty: the fuzzer needs at least one input to start from")
     target.sh(f"rm -rf {remote} && mkdir -p {remote}/lib {remote}/in")
@@ -576,7 +576,9 @@ cat client.log; echo ---- server; cat rmsan.log server.log 2>/dev/null; true""",
         elif shown["root"]:
             verdict = "no"
             why = (f"{user} cannot open the device" if refused else
-                   f"the pulses this input sends were refused for {user} (MsgSendPulse: EPERM), not for root"
+                   f"not by {user}'s messages: the pulses this input sends were refused for {user} "
+                   "(MsgSendPulse: EPERM), not for root. The driver's own timers or interrupts may still "
+                   "send such a pulse"
                    if pulses and int(pulses.group(2)) > 0 else
                    f"shown when root sends this input to the driver started on its own, not when {user} does")
         else:
@@ -743,7 +745,7 @@ def cmd_fuzz(args):
         say(f"building {name} ...")
         run([str(ROOT / "targets" / name / "build.sh"), args.variant])
     say(f"fuzzing {name} on {args.host} for {args.time} s ...")
-    result = campaign(build, target, args.time, asan=not args.plain, one_input=args.one_input)
+    result = campaign(build, target, args.time, asan=not args.plain, one_input=args.one_input, fresh=args.fresh)
     remote = result.pop("remote")
     say("grouping what was found ...")
     findings, saved, unreproduced = group(build, target, remote)
@@ -914,6 +916,8 @@ def main():
     s.add_argument("--plain", action="store_true",
                    help="fuzz the build without sanitizers (findings are still grouped with the ASan build)")
     s.add_argument("--no-build", action="store_true", help="use what the last build made")
+    s.add_argument("--fresh", action="store_true",
+                   help="start from the target's seeds only, not from the corpus kept by earlier runs")
     s.add_argument("--one-input", action="store_true",
                    help="one input per fuzzed process: slower, but no stopped processes (see ONE_INPUT)")
     s.add_argument("--no-minimise", action="store_true", help="keep reproducers as the fuzzer saved them")

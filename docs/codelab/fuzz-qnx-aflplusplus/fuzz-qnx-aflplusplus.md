@@ -271,7 +271,7 @@ id:000001,sig:06,src:000011,...
 ```
 
 - `on -ad` starts the fuzzer (and so the program) with address-space layout randomisation
-  off. ASan on QNX refuses to start with it on.
+  off. In our setup ASan builds did not start with it on.
 - `-m none` lifts AFL++'s memory limit; ASan reserves a lot of address space.
 - `LD_LIBRARY_PATH` lets the program find `libasan.so.8`.
 

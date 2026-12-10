@@ -30,7 +30,7 @@ found    5 distinct findings in 27 saved inputs
 report   out/qnx-x86_64/report/ringdev/index.html
 ```
 
-That is a real run (5 minutes, from the ten seeds in the repository) on the example driver
+That is a real run (`--fresh`: 5 minutes from the ten seeds in the repository, not from a kept corpus) on the example driver
 in this repository, which has seven bugs planted on purpose; one reproducer path is shown
 here, the run prints one per finding. The exit status is 1 when something was found, and the report
 folder has an HTML page, a JUnit file for CI and a minimised reproducer per finding.
@@ -85,11 +85,11 @@ All results are about code we fuzzed, on our QEMU target; none is about QNX itse
 | Target | Result |
 |---|---|
 | `examples/records` (a parser with a planted one-byte overflow) | `heap-buffer-overflow, write in records_parse (records.c:29)` in a 60-second run |
-| `resmgr/example/ringdev` (a resource manager, 7 planted bugs) | the 5-minute run above: 5 distinct findings from 4 of the 7 bugs (3, 4, 5 and 6); bug 4 is reported only by rmsan. Four are reachable by a client without root; the pulse one (bug 5) is not, because on our target an ordinary user's `MsgSendPulse()` to the driver failed with `EPERM`. Other runs also found bugs 1 and 7; none found bug 2. `resmgr/test.sh` checks all seven |
+| `resmgr/example/ringdev` (a resource manager, 7 planted bugs) | the 5-minute run above: 5 distinct findings from 4 of the 7 bugs (3, 4, 5 and 6); bug 4 is reported only by rmsan. Four are reachable by a client without root. The pulse one (bug 5) is not reachable through an ordinary user's messages, because on our target that user's `MsgSendPulse()` to the driver failed with `EPERM`; with ringdev's expiry timer on, the timer's own pulse triggers it whenever fewer than 16 bytes are stored. Other runs also found bugs 1 and 7; none found bug 2. `resmgr/test.sh` checks all seven |
 | `ringdev-fixed` (the same driver, corrected) | nothing in a 5-minute campaign |
 | [`dev-can-linux`](https://github.com/Deniz-Eren/dev-can-linux) (a third-party CAN driver for QNX, GPL-2.0), its own test suite under rmsan | no report. rmsan checked 105 messages, and for 80 of them watched bytes the client had not sent. The test results match the build without rmsan: the baud tests pass, and the io and raw tests fail in both builds in our setup, with virtual devices and no CAN hardware (`targets/dev-can-linux/check.sh`) |
 | [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; fix sent as a pull request: DLT_PR_URL ([`upstream/`](upstream)) |
-| [Eclipse zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) | at release tag 1.5.0, a 5-minute campaign found allocations whose size is taken from the input, in the locator decoder (`_z_locators_decode`), and a failed bounds assertion when reading bytes (`_z_iosli_read_bytes`). None of the three saved inputs shows anything on current `main`, and a 10-minute campaign on `main` found nothing |
+| [Eclipse zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) | at release tag 1.5.0, a 5-minute campaign found allocations whose size is taken from the input, in the locator decoder (upstream has since bounded that count: zenoh-pico #1237), and a failed bounds assertion when reading bytes. None of the three saved inputs shows anything on current `main`, and a 10-minute campaign on `main` found nothing |
 | Open-source libraries that QNX has ported (`targets/`) | fuzzed; any findings go to the maintainers |
 
 `resmgr/test.sh` checks on the target that each planted bug in `ringdev` is reported, bug 4

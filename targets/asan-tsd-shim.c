@@ -3,8 +3,8 @@
  * common.sh). It is not needed without ASan.
  *
  * In our setup (QNX SDP 8.0, the SDK's GCC 12 libasan), ASan builds that create a
- * thread-specific-data key after start-up needed it to run; resource managers
- * create one on their first open().
+ * thread-specific-data key after start-up did not run without it; resource
+ * managers create one on their first open().
  *
  * What it does: when realloc() is called from pthread_setspecific(), copy into a
  * new block and leave the old one allocated. That leaks a few bytes once per new
