@@ -32,6 +32,11 @@ RUN="./afl-fuzz"
 if [ "$MODE" = asan ]; then
   scp -q "$QNX_TARGET/$LIBDIR/lib/libasan.so.8" "$HOST:$REMOTE/lib/"
   ENV="$ENV LD_LIBRARY_PATH=$REMOTE/lib"
+  # A target may need ASan options of its own (resmgr targets: halt_on_error=0 for rmsan).
+  # afl-fuzz then sets none itself, so its usual ones are given here too.
+  if [ -f "$T/asan-options" ]; then
+    ENV="$ENV ASAN_OPTIONS=abort_on_error=1:symbolize=0:detect_leaks=0:malloc_context_size=0:allocator_may_return_null=1:handle_segv=0:handle_sigbus=0:handle_abort=0:handle_sigfpe=0:handle_sigill=0:detect_odr_violation=0:detect_stack_use_after_return=0:check_initialization_order=0:$(cat "$T/asan-options")"
+  fi
   RUN="on -ad ./afl-fuzz"   # ASan on QNX needs address-space randomisation off
 fi
 DICT=""

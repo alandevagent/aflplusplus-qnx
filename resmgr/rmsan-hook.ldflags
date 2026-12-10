@@ -1,0 +1,1 @@
+-Wl,--wrap=dispatch_handler,--wrap=resmgr_handler

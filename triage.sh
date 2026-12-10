@@ -29,10 +29,12 @@ ssh -n "$HOST" "rm -rf $REMOTE && mkdir -p $REMOTE/in $REMOTE/lib $REMOTE/out"
 scp -q "$T/$BIN" "$HOST:$REMOTE/"
 scp -q "$CRASHES"/id* "$HOST:$REMOTE/in/"
 if [ "$MODE" = asan ]; then
+  EXTRA=""   # ASan options the target needs (resmgr targets: halt_on_error=0 for rmsan)
+  [ -f "$T/asan-options" ] && EXTRA=":$(cat "$T/asan-options")"
   scp -q "$QNX_TARGET/$VARIANT/lib/libasan.so.8" "$HOST:$REMOTE/lib/"
   # No core files: the dumper would write each ASan process's ~1.8 GB and fill the disk.
   ssh -n "$HOST" "ulimit -c 0; cd $REMOTE && for f in in/*; do i=\$(basename \"\$f\" | cut -d, -f1);
-    LD_LIBRARY_PATH=$REMOTE/lib ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 on -ad ./$BIN \"\$f\" \
+    LD_LIBRARY_PATH=$REMOTE/lib ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0$EXTRA on -ad ./$BIN \"\$f\" \
       > out/\$i.log 2>&1; done; true"
 else
   # The dumper names cores after the program, so move each one aside.
@@ -66,13 +68,15 @@ for f in "$TMP"/out/*; do
     # READ or WRITE, not the size: one bug overflows by different amounts
     access=$(grep -m1 -oE '(READ|WRITE) of size [0-9]+' "$f" | awk '{print $1}' || true)
     [ -n "$kind" ] || kind="no-asan-report"
+    # rmsan (resmgr/rmsan.h) reports through ASan; name the finding for what it is
+    if grep -q '^rmsan: read' "$f"; then kind="read-past-received-message (rmsan)"; fi
     kind="$kind${access:+ $access}"
     frames=$(asan_frames "$f" || true)
   else
     kind="sig $(ls "$CRASHES" | grep -m1 "^$id," | sed -E 's/.*sig:([0-9]+).*/\1/' || true)"
     frames=$(core_frames "$f" || true)
   fi
-  frames=$(echo "$frames" | grep -v -E '^(SignalKill|abort|__assert|LLVMFuzzerTestOneInput|ExecuteFilesOnyByOne|LLVMFuzzerRunDriver|main)@|^(SignalKill|abort|__assert|main)$|aflpp_driver' |
+  frames=$(echo "$frames" | grep -v -E '^(SignalKill|abort|__assert|LLVMFuzzerTestOneInput|ExecuteFilesOnyByOne|LLVMFuzzerRunDriver|main|__wrap_[A-Za-z_0-9]*)@|^(SignalKill|abort|__assert|main)$|aflpp_driver' |
     awk '{print} /^serve@rmfuzz\.c/{exit}' | head -4 | paste -sd' ' - || true)
   echo "$kind|$frames|$id"
 done | sort | awk -F'|' '{k=$1"|"$2; n[k]++; if (!(k in ex)) ex[k]=$3}
