@@ -21,7 +21,7 @@ keeps the inputs that reach new code. It tries a very large
 number of inputs, and saves every input that crashes the program.
 
 [AFL++](https://github.com/AFLplusplus/AFLplusplus) is a widely used open-source fuzzer.
-[aflplusplus-qnx](https://github.com/alanahmet/aflplusplus-qnx) builds it for QNX 8.0: you
+[aflplusplus-qnx](https://github.com/alandevagent/aflplusplus-qnx) builds it for QNX 8.0: you
 compile on your host with QNX's own `qcc`, and the fuzzer runs **on the QNX target**, so your
 code is tested with QNX's libc, kernel and message passing.
 
@@ -102,7 +102,7 @@ QNX patches and builds two sets of tools:
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
-git clone https://github.com/alanahmet/aflplusplus-qnx.git
+git clone https://github.com/alandevagent/aflplusplus-qnx.git
 cd aflplusplus-qnx
 ./build.sh x86_64
 ```
@@ -563,7 +563,7 @@ the fuzzer built is kept in `out/qnx-x86_64/corpus/records/`, and the next run s
 After a fix, `./afl-qnx replay records out/qnx-x86_64/report/records/reproducers/*` runs the
 saved reproducers on the target and says whether each still shows its finding.
 
-[qtk](https://github.com/alanahmet/qtk), the QNX Target Kit, has a `qtk fuzz` command that
+[qtk](https://github.com/alandevagent/qtk), the QNX Target Kit, has a `qtk fuzz` command that
 runs one program from Windows or Linux, with the same JUnit output.
 
 ---
@@ -594,7 +594,7 @@ You fuzzed C code and a resource manager on a QNX 8.0 target. You:
 
 ### Learn more
 
-- [aflplusplus-qnx](https://github.com/alanahmet/aflplusplus-qnx): the port, its patches, and
+- [aflplusplus-qnx](https://github.com/alandevagent/aflplusplus-qnx): the port, its patches, and
   `resmgr/README.md` for the resource-manager harness.
 - [AFL++ documentation](https://aflplus.plus/docs/): dictionaries, parallel fuzzing, and
   writing good harnesses.

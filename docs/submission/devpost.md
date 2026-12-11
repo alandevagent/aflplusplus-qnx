@@ -1,7 +1,7 @@
 # Devpost submission draft — AFL++ for QNX 8.0
 
 Paste each section into the matching Devpost field. Replace `VIDEO_URL` once the video is uploaded (the repository addresses assume the
-GitHub repositories are created as `alanahmet/aflplusplus-qnx` and `alanahmet/qtk`); fill the pull-request lines only for pull requests that are open
+GitHub repositories are created as `alandevagent/aflplusplus-qnx` and `alandevagent/qtk`); fill the pull-request lines only for pull requests that are open
 (the rules ask for them "if you opened one").
 
 ## Project name
@@ -142,7 +142,7 @@ behave on a microkernel.
 c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qemu, wsl, bash, claude-code
 
 ## Links
-- Code: https://github.com/alanahmet/aflplusplus-qnx (AGPL-3.0-or-later, the same as AFL++). A new repository, created during the
+- Code: https://github.com/alandevagent/aflplusplus-qnx (AGPL-3.0-or-later, the same as AFL++). A new repository, created during the
   submission period (first commit December 10, 2026); not a fork: AFL++ is fetched at a pinned
   tag and patched by the build script.
 - Upstream project (the form's field for this category):
@@ -150,19 +150,19 @@ c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qem
 - Pull requests (the form's field, only those that are open): AFL++ `unlink(NULL)` fix, AFL++
   QNX support, COVESA dlt-daemon fix, qnx-ports/build-files. Their texts are in `upstream/`.
 - Codelab (the form's Best Codelab field):
-  https://github.com/alanahmet/aflplusplus-qnx/blob/main/docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md
+  https://github.com/alandevagent/aflplusplus-qnx/blob/main/docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md
 - Video: VIDEO_URL
 - Build and run instructions: the README's "Status" and "Use it" sections name QNX SDP 8.0,
   the target (QNX 8.0.0 x86_64 in QEMU) and the toolchain (`qcc`, GCC 12.2 from the SDP).
 
 ## How this entry differs from our other entries
 This entry is a port of AFL++ and new sanitizer tooling for resource managers (C, patches,
-build files). qtk (https://github.com/alanahmet/qtk) is a separate host-side command-line
+build files). qtk (https://github.com/alandevagent/qtk) is a separate host-side command-line
 tool in Python for everyday work with a QNX target (run, logs, coverage, leak checks). qtk can
 start this fuzzer for one program (`qtk fuzz`), and the two repositories share one small
 script that starts the QEMU machine (`scripts/qnxvm.sh`); nothing else is common.
 (Only if CppUTest for QNX is entered too, add: "CppUTest for QNX
-(https://github.com/alanahmet/cpputest-qnx) is the build files for a unit-testing framework
+(https://github.com/alandevagent/cpputest-qnx) is the build files for a unit-testing framework
 and has no code in common with this entry.")
 
 ## Note on QNX results

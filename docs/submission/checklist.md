@@ -4,19 +4,20 @@ What the official rules (qnx.devpost.com/rules, read December 11, 2026) ask of t
 the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 
 ## 1. Before the repository is public
-- [ ] `gh auth login`.
+- [x] GitHub login with a token limited to the `alandevagent` organization (December 11).
+- [x] Private repository `alandevagent/aflplusplus-qnx` created and `main` pushed (December 11).
+      It is a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
 - [ ] **dlt-daemon pull request first.** This repository contains the fix and its description
       (`upstream/dlt-daemon/`, `upstream/pr-dlt.md`), so the maintainers should see the pull
       request before or together with it. Commands: `upstream/README.md`, "dlt-daemon".
 - [ ] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
       pull request" to "fix sent as a pull request:" with the address, and commit.
-- [ ] Create an **empty** public repository named `alanahmet/aflplusplus-qnx` (no README, no
-      licence, no .gitignore from GitHub: the names in the documents assume this address).
-      It must be a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
+- [ ] Make the repository **public** (Settings, General, Danger Zone, Change visibility), after
+      the dlt-daemon pull request is open.
 
-## 2. Push, then check on GitHub while logged out
-- [ ] `git remote add origin https://github.com/alanahmet/aflplusplus-qnx.git && git push -u origin main`
-- [ ] The "About" box shows the licence (AGPL-3.0). The rules want it "detectable and visible".
+## 2. Once it is public, check on GitHub while logged out
+- [ ] The "About" box shows the licence (GitHub already detects AGPL-3.0). The rules want it
+      "detectable and visible".
 - [ ] Add a description and topics (qnx, fuzzing, aflplusplus) in "About".
 - [ ] `README.md` renders: the diagram, the tables, every link.
 - [ ] No build output (`out/`) and no saved fuzzer inputs are there.
@@ -39,7 +40,7 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] Best Codelab field: the codelab's address in this repository (a pull request to
       qnx/codelabs is not required for the prize).
 - [ ] Description, including "Where the QNX-specific parts are" (the rules ask us to point
-      reviewers to the files) and "How this entry differs from our other one".
+      reviewers to the files) and "How this entry differs from our other entries".
 - [ ] Submit by December 14; the form cannot be changed after the deadline.
 
 ## 6. Afterwards

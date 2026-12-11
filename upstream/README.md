@@ -41,7 +41,7 @@ Open PR A first: it is small, helps every platform, and PR B's test results
 assume it (without it `afl-tmin` crashes at exit on QNX).
 
 Before opening PR B, replace `A_NUMBER` in `pr-b.md` with PR A's number. The texts name this
-repository as `https://github.com/alanahmet/aflplusplus-qnx`.
+repository as `https://github.com/alandevagent/aflplusplus-qnx`.
 
 ### How they were tested (2026-12-10)
 
@@ -73,7 +73,7 @@ gh pr create --repo COVESA/dlt-daemon --base master --head <you>:fix-v2-hex64-bo
   --body-file /path/to/pr-dlt.md
 ```
 
-`pr-dlt.md` names this repository as `https://github.com/alanahmet/aflplusplus-qnx`.
+`pr-dlt.md` names this repository as `https://github.com/alandevagent/aflplusplus-qnx`.
 
 How it was tested (2026-12-10): the fuzzer reported the read at `dlt_common.c:5460` on
 `master`; with the patch, all inputs it had saved run clean under AddressSanitizer on the QNX

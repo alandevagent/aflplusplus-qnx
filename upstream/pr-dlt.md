@@ -40,7 +40,7 @@ verbose message into text.
 - With the fix, every input the fuzzer had saved for this report runs clean under
   AddressSanitizer.
 - The fuzzing ran on a QNX 8.0 x86_64 target (QEMU) with the harness in
-  https://github.com/alanahmet/aflplusplus-qnx (`targets/dlt-daemon-upstream/`). I can share a reproducing
+  https://github.com/alandevagent/aflplusplus-qnx (`targets/dlt-daemon-upstream/`). I can share a reproducing
   input privately if that helps; it is not attached here.
 
 The change was prepared with Claude Code and checked as described above.
