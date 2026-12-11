@@ -115,6 +115,9 @@ only by rmsan, and that the corrected driver and an ordinary client raise nothin
   [qnx-ports/build-files](https://github.com/qnx-ports/build-files), for both CPUs.
 - [`tests/upstream-checks.sh`](tests/upstream-checks.sh): AFL++'s own checks, compiled on the
   host and run on the target.
+- [`tests/test_afl_qnx.py`](tests/test_afl_qnx.py): host unit tests for the `afl-qnx`
+  front-end's parsing and formatting (sanitizer reports, replay exit statuses, `pidin`
+  output) — no target needed: `python3 tests/test_afl_qnx.py`.
 
 ## Status
 
