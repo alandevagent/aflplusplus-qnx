@@ -1,4 +1,4 @@
-From 97a39ccb34c2e4bc6ec02aed56cf7af0a121ee5b Mon Sep 17 00:00:00 2001
+From cf5da6650a2838db5e4fc4ab47210d84368de129 Mon Sep 17 00:00:00 2001
 From: alanahmet <cs.ahmetyusufalan@gmail.com>
 Date: Thu, 10 Dec 2026 17:48:03 +0300
 Subject: [PATCH] fix(dlt_common): bounds-check 64-bit argument before read in
@@ -13,6 +13,8 @@ any other truncated argument.
 This is the DLT v2 copy of the code fixed for dlt_message_argument_print()
 in #931. Found by fuzzing dlt_message_read_v2() and
 dlt_message_payload_v2() with AFL++ and AddressSanitizer on QNX 8.0.
+
+Signed-off-by: alanahmet <cs.ahmetyusufalan@gmail.com>
 ---
  src/shared/dlt_common.c | 2 ++
  1 file changed, 2 insertions(+)
@@ -31,5 +33,5 @@ index 9310d6a..70aa283 100644
              DLT_MSG_READ_VALUE(value32u, *ptr, *datalength, uint32_t);
  
 -- 
-2.43.0
+2.56.0.windows.3
 
