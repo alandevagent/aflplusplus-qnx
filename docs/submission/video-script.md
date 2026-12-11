@@ -21,5 +21,8 @@ The fuzzing steps take longer than their slots (step 1 about 1.5 minutes, step 3
 | 2:30 | `upstream/` folder listing; README "What it found" table | "It already worked on real code: a third-party CAN driver ran its own tests under rmsan with no report, once we had fixed an rmsan bug that driver showed us, and a read past the payload in COVESA's DLT daemon, found on QNX, has a two-line fix ready. The QNX support is ready as pull requests to AFL++." |
 | 2:50 | Repository URL and codelab link | "Code, codelab and build files are open source. Links below." |
 
+What the rules ask of the video: under three minutes, showing the project running on its
+target, uploaded to YouTube as **Public**, in English, with no music and no third-party logos.
+
 Checks before recording: `./afl-qnx fuzz` lists the targets; the VM has 6 GB free
 (`pidin info`); run the demo once off camera so the build is cached.

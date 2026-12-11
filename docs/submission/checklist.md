@@ -1,0 +1,46 @@
+# Publish and submit checklist — AFL++ for QNX
+
+What the official rules (qnx.devpost.com/rules, read December 11, 2026) ask of this entry, and
+the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
+
+## 1. Before the repository is public
+- [ ] `gh auth login`.
+- [ ] **dlt-daemon pull request first.** This repository contains the fix and its description
+      (`upstream/dlt-daemon/`, `upstream/pr-dlt.md`), so the maintainers should see the pull
+      request before or together with it. Commands: `upstream/README.md`, "dlt-daemon".
+- [ ] Put the pull request's address in place of `DLT_PR_URL` in `README.md` and commit.
+- [ ] Create an **empty** public repository named `alanahmet/aflplusplus-qnx` (no README, no
+      licence, no .gitignore from GitHub: the names in the documents assume this address).
+      It must be a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
+
+## 2. Push, then check on GitHub while logged out
+- [ ] `git remote add origin https://github.com/alanahmet/aflplusplus-qnx.git && git push -u origin main`
+- [ ] The "About" box shows the licence (AGPL-3.0). The rules want it "detectable and visible".
+- [ ] Add a description and topics (qnx, fuzzing, aflplusplus) in "About".
+- [ ] `README.md` renders: the diagram, the tables, every link.
+- [ ] Nothing from `out/` or the private folder is there.
+
+## 3. Pull requests (optional by the rules, good for the Impact criterion)
+- [ ] AFL++ PR A (`unlink(NULL)`), then PR B (QNX support) with A's number filled in.
+- [ ] qnx-ports/build-files draft pull request.
+- [ ] Note each address for the Devpost form ("URL of your pull request if you opened one").
+
+## 4. Video
+- [ ] Record from `scripts/demo.sh` following `video-script.md`. Under 3:00, English, shows the
+      run on the QNX target, no music, no third-party logos, never AFL++'s status screen.
+- [ ] Upload to YouTube as **Public**. Put the address in place of `VIDEO_URL` in `devpost.md`.
+
+## 5. Devpost form (from `devpost.md`)
+- [ ] Category: Open-Source Contribution & Ports.
+- [ ] Repository URL; upstream project URL (`https://github.com/AFLplusplus/AFLplusplus`);
+      pull-request URL(s); video URL.
+- [ ] Best Codelab field: the codelab's address in this repository (a pull request to
+      qnx/codelabs is not required for the prize).
+- [ ] Description, including "Where the QNX-specific parts are" (the rules ask us to point
+      reviewers to the files) and "How this entry differs from our other one".
+- [ ] Submit by December 14; the form cannot be changed after the deadline.
+
+## 6. Afterwards
+- [ ] Keep the repository public and free to use until judging ends (January 29, 2027).
+- [ ] You confirm the eligibility rules yourself: 18 or older, not resident in an excluded
+      country, no connection to the sponsor or the judges.
