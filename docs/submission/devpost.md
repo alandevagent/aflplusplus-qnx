@@ -79,6 +79,9 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
   under rmsan with no report: rmsan checked 105 messages, 80 of them shorter than the
   receive buffer, and the test results match the build without rmsan (some tests need CAN
   hardware we do not have and fail in both builds).
+- **A real QNX resource manager under the fuzzer:** QNX's open-source epoll service, built
+  from its unmodified sources with rmsan linked in, fuzzed through its own API and raw
+  messages (`targets/epoll`); any findings go to the maintainers.
 
 ### Built with an AI agent, and how
 This was built with Claude Code as the engineer at the keyboard, under rules we set:
