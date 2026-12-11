@@ -89,7 +89,7 @@ All results are about code we fuzzed, on our QEMU target; none is about QNX itse
 | `ringdev-fixed` (the same driver, corrected) | nothing in a 5-minute campaign |
 | [`dev-can-linux`](https://github.com/Deniz-Eren/dev-can-linux) (a third-party CAN driver for QNX, GPL-2.0), its own test suite under rmsan | no report. rmsan checked 105 messages, and for 80 of them watched bytes the client had not sent. The test results match the build without rmsan: the baud tests pass, and the io and raw tests fail in both builds in our setup, with virtual devices and no CAN hardware (`targets/dev-can-linux/check.sh`) |
 | [QNX's epoll service](https://github.com/qnx-ports/epoll) (Apache-2.0; a resource manager that runs as a thread in its client's process), built from its unmodified sources with rmsan linked in (`targets/epoll`) | fuzzed in a 10-minute campaign; any findings go to the maintainers |
-| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; fix sent as a pull request: DLT_PR_URL ([`upstream/`](upstream)) |
+| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; a two-line fix is prepared as a pull request ([`upstream/`](upstream)) |
 | [Eclipse zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) | at release tag 1.5.0, a 5-minute campaign found allocations whose size is taken from the input, in the locator decoder (upstream has since bounded that count: zenoh-pico #1237), and a failed bounds assertion when reading bytes. None of the three saved inputs shows anything on current `main`, and a 10-minute campaign on `main` found nothing |
 | Open-source libraries that QNX has ported (`targets/`) | fuzzed; any findings go to the maintainers |
 
@@ -151,8 +151,10 @@ and a QNX 8.0 target you reach over ssh as root, with **6 GB of RAM or more** fo
 | `./afl-qnx resmgr-link --cflags\|--libs` | flags that link rmsan into a resource manager, no source change |
 | `./afl-qnx resmgr-check <program> --client CMD ... [-- args]` | run it on the target while its clients use it; what rmsan and ASan saw |
 
-A target is a folder in [`targets/`](targets) with a `build.sh`. The ones here: `records`,
-`ringdev`, `ringdev-fixed`, dlt-daemon, CANdb, zenoh-pico, cJSON. A new one is a harness and
+A target is a folder in [`targets/`](targets) with a `build.sh`; `./afl-qnx fuzz` lists them.
+The ones here: `records`, `ringdev`, `ringdev-fixed`, `epoll`, dlt-daemon, CANdb, zenoh-pico and
+cJSON as QNX ported them, dlt-daemon and zenoh-pico from their upstream sources, and
+`dev-can-linux` (built and run with its own tests, not fuzzed). A new one is a harness and
 a few lines of shell; see [`targets/records/build.sh`](targets/records/build.sh).
 
 ### By hand
@@ -208,9 +210,9 @@ not a fork.
    between inputs), a fuzzed process sometimes stayed behind after afl-fuzz recorded a
    timeout. Under ASan each holds about 1.8 GB, so after two or three of them `fork()` had
    too little memory. With one input per process (`AFL_FUZZER_LOOPCOUNT=1`) none stayed
-   behind, but fuzzing was much slower. So `afl-qnx` keeps persistent mode and its watchdog
-   ends a child of the fork server that stays stopped without using CPU (`--one-input` for
-   the slow way). The stop still happens now and then (3 times in a 10-minute zenoh-pico
+   behind, but far fewer inputs ran. So `afl-qnx` keeps persistent mode and its watchdog
+   ends a child of the fork server that stays stopped without using CPU (`--one-input`
+   selects one input per process). The stop still happens now and then (3 times in a 10-minute zenoh-pico
    run); `afl-qnx` resumes the session each time, with the corpus kept. Why the stopped
    process is left behind is not established.
 
@@ -233,5 +235,7 @@ maintainers first, without crashing inputs, until it is fixed.
 
 ## Licence
 
-AGPL-3.0-or-later, the same as AFL++ itself (see [LICENSE](LICENSE)). The AFL++ runtime that is
-linked into the programs you fuzz is Apache-2.0 upstream, so your own code is not affected.
+AGPL-3.0-or-later, the same as AFL++ itself (see [LICENSE](LICENSE)); this covers everything in
+this repository, including rmsan and rmfuzz. The AFL++ runtime that is linked into the programs
+you fuzz is Apache-2.0 upstream. rmsan and rmfuzz are linked only into the test builds you
+fuzz or check, not into the driver you ship.

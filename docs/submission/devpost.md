@@ -110,7 +110,7 @@ This was built with Claude Code as the engineer at the keyboard, under rules we 
   during an input.
 - **A process cannot open its own path** unless `resmgr_attach()` gets `_RESMGR_FLAG_SELF`.
 - **ASan processes are large** (about 1.8 GB each in our setup), so cores are turned off and
-  the VM needs 8 GB.
+  the target needs 6 GB of RAM or more (our VM has 8 GB).
 - **Sessions that stopped with "Unable to request new process from fork server".** We
   measured it instead of guessing: in persistent mode, a fuzzed process sometimes stayed
   behind after a recorded timeout, each holding about 1.8 GB under ASan, until `fork()` had
@@ -142,7 +142,7 @@ behave on a microkernel.
 c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qemu, wsl, bash, claude-code
 
 ## Links
-- Code: https://github.com/alanahmet/aflplusplus-qnx (AGPL-3.0, the same as AFL++). A new repository, created during the
+- Code: https://github.com/alanahmet/aflplusplus-qnx (AGPL-3.0-or-later, the same as AFL++). A new repository, created during the
   submission period (first commit December 10, 2026); not a fork: AFL++ is fetched at a pinned
   tag and patched by the build script.
 - Upstream project (the form's field for this category):
@@ -152,14 +152,18 @@ c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qem
 - Codelab (the form's Best Codelab field):
   https://github.com/alanahmet/aflplusplus-qnx/blob/main/docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md
 - Video: VIDEO_URL
-- Build and run instructions: the README's "Quickstart" and "Status" sections name QNX SDP 8.0,
+- Build and run instructions: the README's "Status" and "Use it" sections name QNX SDP 8.0,
   the target (QNX 8.0.0 x86_64 in QEMU) and the toolchain (`qcc`, GCC 12.2 from the SDP).
 
-## How this entry differs from our other one
-Our second entry, qtk (https://github.com/alanahmet/qtk), is a host-side command-line tool for everyday work with a QNX
-target (run, logs, coverage, leak checks). This entry is a port of AFL++ and new sanitizer
-tooling for resource managers. qtk can start this fuzzer for one program (`qtk fuzz`); none
-of this entry's code is in qtk.
+## How this entry differs from our other entries
+This entry is a port of AFL++ and new sanitizer tooling for resource managers (C, patches,
+build files). qtk (https://github.com/alanahmet/qtk) is a separate host-side command-line
+tool in Python for everyday work with a QNX target (run, logs, coverage, leak checks). qtk can
+start this fuzzer for one program (`qtk fuzz`), and the two repositories share one small
+script that starts the QEMU machine (`scripts/qnxvm.sh`); nothing else is common.
+(Only if CppUTest for QNX is entered too, add: "CppUTest for QNX
+(https://github.com/alanahmet/cpputest-qnx) is the build files for a unit-testing framework
+and has no code in common with this entry.")
 
 ## Note on QNX results
 All results above are about software we fuzzed (our examples and open-source code). We

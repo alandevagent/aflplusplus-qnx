@@ -8,7 +8,8 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] **dlt-daemon pull request first.** This repository contains the fix and its description
       (`upstream/dlt-daemon/`, `upstream/pr-dlt.md`), so the maintainers should see the pull
       request before or together with it. Commands: `upstream/README.md`, "dlt-daemon".
-- [ ] Put the pull request's address in place of `DLT_PR_URL` in `README.md` and commit.
+- [ ] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
+      pull request" to "fix sent as a pull request:" with the address, and commit.
 - [ ] Create an **empty** public repository named `alanahmet/aflplusplus-qnx` (no README, no
       licence, no .gitignore from GitHub: the names in the documents assume this address).
       It must be a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
@@ -18,7 +19,7 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] The "About" box shows the licence (AGPL-3.0). The rules want it "detectable and visible".
 - [ ] Add a description and topics (qnx, fuzzing, aflplusplus) in "About".
 - [ ] `README.md` renders: the diagram, the tables, every link.
-- [ ] Nothing from `out/` or the private folder is there.
+- [ ] No build output (`out/`) and no saved fuzzer inputs are there.
 
 ## 3. Pull requests (optional by the rules, good for the Impact criterion)
 - [ ] AFL++ PR A (`unlink(NULL)`), then PR B (QNX support) with A's number filled in.
@@ -27,7 +28,8 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 
 ## 4. Video
 - [ ] Record from `scripts/demo.sh` following `video-script.md`. Under 3:00, English, shows the
-      run on the QNX target, no music, no third-party logos, never AFL++'s status screen.
+      run on the QNX target, no music, no third-party trademarks or logos (show the HTML report with the browser in
+      full-screen mode, F11, so no browser name or logo is on screen), never AFL++'s status screen.
 - [ ] Upload to YouTube as **Public**. Put the address in place of `VIDEO_URL` in `devpost.md`.
 
 ## 5. Devpost form (from `devpost.md`)

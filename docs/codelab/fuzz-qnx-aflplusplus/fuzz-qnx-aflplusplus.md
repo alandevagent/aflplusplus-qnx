@@ -70,7 +70,7 @@ mkqnximage --run=-h
 mkqnximage --getip
 ```
 
-Other QNX codelabs in this repository explain running QNX in QEMU in more detail.
+The QNX codelabs at https://github.com/qnx/codelabs explain running QNX in QEMU in more detail.
 
 This codelab calls the target `qnxvm`. Add an alias for it to `~/.ssh/config` (use your
 target's address):

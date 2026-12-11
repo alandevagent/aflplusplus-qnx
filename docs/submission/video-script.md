@@ -22,7 +22,8 @@ The fuzzing steps take longer than their slots (step 1 about 1.5 minutes, step 3
 | 2:50 | Repository URL and codelab link | "Code, codelab and build files are open source. Links below." |
 
 What the rules ask of the video: under three minutes, showing the project running on its
-target, uploaded to YouTube as **Public**, in English, with no music and no third-party logos.
+target, uploaded to YouTube as **Public**, in English, with no music and no third-party trademarks or logos (show the
+HTML report with the browser in full-screen mode, F11).
 
 Checks before recording: `./afl-qnx fuzz` lists the targets; the VM has 6 GB free
 (`pidin info`); run the demo once off camera so the build is cached.

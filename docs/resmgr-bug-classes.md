@@ -4,8 +4,8 @@ A resource manager is an ordinary process that receives `open`, `read`, `write`,
 and other requests as messages and answers them. Everything in a message comes from the
 client, so each handler is a parser of untrusted input. This page lists the kinds of
 mistakes handlers make, what QNX's own documentation says about each, and which part of
-this repository finds it. Every kind has a planted example in
-[`resmgr/example/ringdev.c`](../resmgr/example/ringdev.c) with its correction under
+this repository finds it. Most kinds have a planted example in
+[`resmgr/example/ringdev.c`](../resmgr/example/ringdev.c) (the last column says which) with its correction under
 `RINGDEV_FIXED`, and [`resmgr/test.sh`](../resmgr/test.sh) checks on a QNX target that each
 one is reported and that the corrected driver is clean.
 
