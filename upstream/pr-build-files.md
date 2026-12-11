@@ -5,7 +5,7 @@ a coverage-guided fuzzer, on QNX SDP 8.0 (`x86_64`, `aarch64le`).
 
 **Draft, because AFL++ needs source changes for QNX that are not merged yet.** They are
 proposed in AFLplusplus/AFLplusplus#B_NUMBER (and #A_NUMBER, a small fix it depends on). Until
-those are merged the README has the user apply the patches from REPO_URL. When they are
+those are merged the README has the user apply the patches from https://github.com/alanahmet/aflplusplus-qnx. When they are
 merged I will change the README to build a plain upstream checkout and mark this ready.
 
 ## What it builds
@@ -23,7 +23,7 @@ merged I will change the README to build a plain upstream checkout and mark this
   24.04 with QNX SDP 8.0.0 (gcc 12.2.0): both CPUs build; `afl-qcc` from each `host/`
   compiles a program for its CPU.
 - x86_64, on a QNX 8.0 target in QEMU: AFL++'s own checks, split into a host and a target
-  half by `tests/upstream-checks.sh` in REPO_URL, give 18 passed, 0 failed, 2 skipped.
+  half by `tests/upstream-checks.sh` in https://github.com/alanahmet/aflplusplus-qnx, give 18 passed, 0 failed, 2 skipped.
 - aarch64le was compiled and linked, not run.
 - Not tested: the Docker build environment.
 

@@ -29,7 +29,7 @@ QNX ports build on a Linux host. You need the QNX SDP 8.0 SDK, `git`, `make`, `g
 
 ```bash
 mkdir -p ~/qnx_workspace && cd ~/qnx_workspace
-git clone <this repository> build-files
+git clone https://github.com/alanahmet/aflplusplus-qnx.git build-files
 git clone --branch v5.03c https://github.com/AFLplusplus/AFLplusplus.git
 for p in build-files/patches/*.patch; do git -C AFLplusplus apply "$PWD/$p"; done
 

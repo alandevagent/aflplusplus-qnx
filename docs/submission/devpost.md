@@ -1,7 +1,8 @@
 # Devpost submission draft — AFL++ for QNX 8.0
 
-Paste each section into the matching Devpost field. Replace `REPO_URL`, `QTK_URL`, `VIDEO_URL`
-and `CODELAB_PR_URL` once they exist.
+Paste each section into the matching Devpost field. Replace `VIDEO_URL` once the video is uploaded (the repository addresses assume the
+GitHub repositories are created as `alanahmet/aflplusplus-qnx` and `alanahmet/qtk`); fill the pull-request lines only for pull requests that are open
+(the rules ask for them "if you opened one").
 
 ## Project name
 AFL++ for QNX: fuzz resource managers on the QNX target
@@ -34,8 +35,9 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
 - **Resource managers fuzzed through the kernel.** `rmfuzz` runs a driver's own handlers in the
   fuzzed process and drives them with real messages: `open`/`read`/`write`/`devctl`, raw
   messages whose header claims more than was sent, `_IO_MSG`, `ionotify`, `O_NONBLOCK`, and
-  pulses for every code the driver registered, so timer and interrupt events that reach the driver as pulses run with no
-  hardware. Every call has a 10 ms timeout, so parked clients and unblock handlers run too.
+  pulses for every code the driver registered, so timer and interrupt events that reach the
+  driver as pulses run with no hardware. Every call has a 10 ms timeout, so parked clients
+  and unblock handlers run too.
 - **rmsan, a message-bounds sanitizer.** A handler that reads more of its message than the
   client sent reads leftovers of earlier messages: nothing crashes and plain ASan is silent,
   because the read stays inside the receive buffer. rmsan poisons the bytes the kernel did not
@@ -134,15 +136,30 @@ behave on a microkernel.
 - Run on aarch64 hardware (it builds; we had no aarch64 target).
 - Cover what is listed as not covered: combined messages, several clients at once, directory
   and mount managers.
-- Find out why persistent mode leaves a stopped process behind, so it can be used again.
+- Find out why persistent mode leaves a stopped process behind, so the watchdog is not needed.
 
 ## Built with
 c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qemu, wsl, bash, claude-code
 
 ## Links
-- Code: REPO_URL (AGPL-3.0, the same as AFL++)
-- Codelab PR: CODELAB_PR_URL
+- Code: https://github.com/alanahmet/aflplusplus-qnx (AGPL-3.0, the same as AFL++). A new repository, created during the
+  submission period (first commit December 10, 2026); not a fork: AFL++ is fetched at a pinned
+  tag and patched by the build script.
+- Upstream project (the form's field for this category):
+  https://github.com/AFLplusplus/AFLplusplus
+- Pull requests (the form's field, only those that are open): AFL++ `unlink(NULL)` fix, AFL++
+  QNX support, COVESA dlt-daemon fix, qnx-ports/build-files. Their texts are in `upstream/`.
+- Codelab (the form's Best Codelab field):
+  https://github.com/alanahmet/aflplusplus-qnx/blob/main/docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md
 - Video: VIDEO_URL
+- Build and run instructions: the README's "Quickstart" and "Status" sections name QNX SDP 8.0,
+  the target (QNX 8.0.0 x86_64 in QEMU) and the toolchain (`qcc`, GCC 12.2 from the SDP).
+
+## How this entry differs from our other one
+Our second entry, qtk (https://github.com/alanahmet/qtk), is a host-side command-line tool for everyday work with a QNX
+target (run, logs, coverage, leak checks). This entry is a port of AFL++ and new sanitizer
+tooling for resource managers. qtk can start this fuzzer for one program (`qtk fuzz`); none
+of this entry's code is in qtk.
 
 ## Note on QNX results
 All results above are about software we fuzzed (our examples and open-source code). We
