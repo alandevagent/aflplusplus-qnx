@@ -9,7 +9,10 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
       It is a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
 - [ ] **dlt-daemon pull request first.** This repository contains the fix and its description
       (`upstream/dlt-daemon/`, `upstream/pr-dlt.md`), so the maintainers should see the pull
-      request before or together with it. Commands: `upstream/README.md`, "dlt-daemon".
+      request before or together with it. The branch `fix-v2-hex64-bounds` is already pushed to
+      the fork `alandevagent/dlt-daemon` and was re-checked on December 11 (`upstream/README.md`,
+      "dlt-daemon"); what is left is to open the pull request in the browser with the text of
+      `upstream/pr-dlt.md` (without its first comment block).
 - [ ] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
       pull request" to "fix sent as a pull request:" with the address, and commit.
 - [ ] Make the repository **public** (Settings, General, Danger Zone, Change visibility), after

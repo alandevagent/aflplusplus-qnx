@@ -14,9 +14,10 @@ if (DLT_TYLE_64BIT == (type_info & DLT_TYPE_INFO_TYLE)) {
     DLT_MSG_READ_VALUE(value32u, *ptr, *datalength, uint32_t);
 ```
 
-This is the DLT v2 copy of the code that #931 fixes in `dlt_message_argument_print()`. This PR
-adds the same check to the v2 function and does not touch the v1 one, so the two do not
-conflict.
+This is the DLT v2 copy of the code that #931 fixes in `dlt_message_argument_print()`. The
+review of #931 asked for the same check in the v2 function; this PR adds it there, in the same
+form, and does not touch the v1 function, so the two do not conflict. If #931 is updated to
+cover v2 as well, this one can simply be closed.
 
 ## How it was found
 
@@ -37,8 +38,16 @@ verbose message into text.
 
 ## Testing
 
-- With the fix, every input the fuzzer had saved for this report runs clean under
-  AddressSanitizer.
+- Built and tested as the CMake workflow does (`-DCMAKE_BUILD_TYPE=Release
+  -DWITH_DLT_COVERAGE=ON -DBUILD_GMOCK=OFF`, then `ctest`) on Ubuntu 24.04 with GCC 13: no
+  compiler warnings, and 20 of 20 tests pass, the same as on master.
+- Called the function with a 64-bit hex argument and 0 to 16 payload bytes left, under
+  AddressSanitizer: with fewer than 8 bytes it returns `DLT_RETURN_ERROR`; with 8 or more it
+  prints the same text and consumes 8 bytes, as before.
+- The two added lines need no change under `clang-format-14` with the repository's
+  `.clang-format`.
+- With the fix, every input the fuzzer had saved for this report (24) runs clean under
+  AddressSanitizer; without it, 11 of them give the report above.
 - The fuzzing ran on a QNX 8.0 x86_64 target (QEMU) with the harness in
   https://github.com/alandevagent/aflplusplus-qnx (`targets/dlt-daemon-upstream/`). I can share a reproducing
   input privately if that helps; it is not attached here.

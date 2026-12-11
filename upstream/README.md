@@ -79,6 +79,13 @@ How it was tested (2026-12-10): the fuzzer reported the read at `dlt_common.c:54
 `master`; with the patch, all inputs it had saved run clean under AddressSanitizer on the QNX
 target.
 
+Checked again on 2026-12-11 before sending: `master` is still at `16ddc26`; the project's own
+build and `ctest` (its CMake workflow's settings, Ubuntu 24.04) give 20 of 20 passing tests with
+and without the patch; the function was called with 0 to 16 payload bytes left; the added
+lines pass `clang-format-14`; and the 24 saved inputs were replayed on the QNX target (11 show
+the report without the patch, none with it). The reviewers of #931 had asked for this v2 check,
+which `pr-dlt.md` now says.
+
 ## qnx-ports/build-files
 
 `../ports/AFLplusplus/` with `pr-build-files.md`: build files for AFL++ in the layout of
