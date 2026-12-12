@@ -32,7 +32,8 @@ report   out/qnx-x86_64/report/ringdev/index.html
 
 That is a real run (`--fresh`: 5 minutes from the ten seeds in the repository, not from a kept corpus) on the example driver
 in this repository, which has seven bugs planted on purpose; one reproducer path is shown
-here, the run prints one per finding. The exit status is 1 when something was found, and the report
+here, the run prints one per finding. Fuzzing is random, so another run of the same length finds a different
+subset of the seven bugs. The exit status is 1 when something was found, and the report
 folder has an HTML page, a JUnit file for CI and a minimised reproducer per finding.
 
 ![What runs where](docs/architecture.svg)
