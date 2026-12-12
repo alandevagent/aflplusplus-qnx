@@ -70,6 +70,26 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
   call and a planted example in `ringdev`, and an honest "not covered" list.
 - `ports/AFLplusplus`: build files in the qnx-ports layout.
 
+### How it meets the judging criteria
+- **Technological Implementation:** AFL++ builds with `qcc` and runs on the QNX 8.0 target.
+  AFL++'s own checks give 18 passed, 0 failed, 2 skipped there, and `resmgr/test.sh` checks
+  every planted bug and the corrected driver on the target.
+- **Design:** one command from source to report. `afl-qnx fuzz <target>` checks the setup,
+  builds, fuzzes, replays, groups the findings, minimises a reproducer for each and writes
+  HTML, JUnit and JSON, with an exit status for CI. A codelab takes a new user through it.
+- **Potential Impact:** on QNX, drivers and services are processes that parse what their
+  clients send. This gives teams in regulated markets a way to fuzz them on the target. It
+  has already produced a two-line fix for COVESA dlt-daemon and QNX support patches for
+  AFL++, prepared as pull requests.
+- **Innovation & AI Creativity:** rmsan reports a kind of bug that a crash signal and plain
+  ASan do not show, by using how QNX delivers messages; "reachable without root" replays each
+  finding as an ordinary user. How the AI agent was used, and how its work was checked, is
+  under "Built with an AI agent, and how".
+
+Bonus prizes this entry is put forward for: **Best Use of QNX-specific Technologies**
+(resource managers, native message passing and pulses: `resmgr/rmfuzz.c`, `resmgr/rmsan.c`)
+and **Best Codelab/Tutorial** (address under Links).
+
 ### How we built it
 - **Target:** QNX SDP 8.0 on Ubuntu 24.04 under WSL 2; a QNX 8.0 x86_64 image from
   `mkqnximage` in QEMU/KVM, 4 CPUs and 8 GB of RAM.
