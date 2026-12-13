@@ -7,6 +7,7 @@ the fuzzer runs on the target, so the code is tested with QNX's libc, kernel and
 passing.
 
 ```sh
+git clone https://github.com/alandevagent/aflplusplus-qnx && cd aflplusplus-qnx
 ./afl-qnx vm start          # a QNX 8.0 QEMU machine (or name your own with --host)
 ./afl-qnx build             # AFL++ for QNX, once
 ./afl-qnx fuzz ringdev      # build, fuzz on QNX for 5 minutes, group, minimise, report
@@ -132,9 +133,10 @@ Tested on QNX SDP 8.0 (QNX 8.0.0 target image for QEMU x86_64, made with `mkqnxi
 8 GB), toolchain `qcc` with GCC 12.2.0 (`gcc_ntox86_64`), built on Ubuntu 24.04 (WSL 2).
 Check results: [docs/test-results.md](docs/test-results.md).
 
-Upstream: the QNX support and a fix the port exposed are ready as two pull requests to
-AFL++, the dlt-daemon fix as one to COVESA, and the build files as a draft to qnx-ports
-([`upstream/`](upstream)).
+Upstream: the dlt-daemon fix is sent as
+[COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935); the QNX support and a
+fix the port exposed are ready as two pull requests to AFL++, and the build files as a draft
+to qnx-ports ([`upstream/`](upstream)).
 
 ## Use it
 
@@ -180,7 +182,7 @@ ssh qnxvm 'cd /tmp/afl && LD_LIBRARY_PATH=/tmp/afl/lib AFL_NO_UI=1 AFL_SKIP_CPUF
 - `-t 2000` gives each input 2 seconds: the fork server sometimes has to retry `fork()` for
   an ASan build (patch 6). For long ASan runs by hand, see what patch 6 says about stopped
   processes that stay behind.
-- Each ASan process takes about 1.8 GB on start, and the fuzzer keeps two alive; with 4 GB
+- In our setup each ASan process takes about 1.8 GB on start, and the fuzzer keeps two alive; with 4 GB
   our campaigns ran out of memory after a while.
 
 ## What the patches change
