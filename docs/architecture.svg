@@ -34,8 +34,8 @@
 
   <rect x="372" y="58" width="172" height="76" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
   <text x="386" y="82" font-weight="600" fill="#1c2024">afl-fuzz</text>
-  <text x="386" y="102" fill="#48515c">picks and mutates inputs,</text>
-  <text x="386" y="120" fill="#48515c">keeps those with new coverage</text>
+  <text x="386" y="102" fill="#48515c">picks, mutates and keeps</text>
+  <text x="386" y="120" fill="#48515c">inputs with new coverage</text>
 
   <rect x="590" y="58" width="340" height="250" rx="8" fill="#ffffff" stroke="#6f8fb3"/>
   <text x="604" y="82" font-weight="600" fill="#1c2024">The fuzzed process (one per fork)</text>
@@ -45,7 +45,7 @@
   <text x="616" y="132" fill="#48515c">input → open, write, devctl, _IO_MSG, pulses</text>
 
   <rect x="604" y="166" width="312" height="30" rx="5" fill="#fff6dd" stroke="#c9a23a"/>
-  <text x="616" y="186" fill="#1c2024">QNX kernel message passing (MsgSend / MsgReceive)</text>
+  <text x="616" y="186" fill="#1c2024">QNX message passing (MsgSend / MsgReceive)</text>
 
   <rect x="604" y="222" width="312" height="72" rx="5" fill="#f4f6f8" stroke="#8a94a0"/>
   <text x="616" y="241" font-weight="600" fill="#1c2024">dispatch thread</text>
@@ -64,7 +64,7 @@
   <rect x="372" y="170" width="172" height="76" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
   <text x="386" y="194" font-weight="600" fill="#1c2024">Libraries</text>
   <text x="386" y="214" fill="#48515c">LLVMFuzzerTestOneInput</text>
-  <text x="386" y="232" fill="#48515c">harnesses run the same way</text>
+  <text x="386" y="232" fill="#48515c">harnesses, same pipeline</text>
 
   <rect x="372" y="346" width="558" height="92" rx="6" fill="#ffffff" stroke="#6f8fb3"/>
   <text x="386" y="370" font-weight="600" fill="#1c2024">Without the fuzzer: afl-qnx resmgr-check</text>
