@@ -59,7 +59,8 @@ repository as `https://github.com/alandevagent/aflplusplus-qnx`.
 payload in `dlt_message_argument_print_v2()`, found with this repository's fuzzer
 (`targets/dlt-daemon-upstream/`) on the QNX target. It applies to `master` at `16ddc26`.
 The same code in the v1 function is fixed by the open pull request COVESA/dlt-daemon#931,
-which this one does not touch.
+which this one does not touch. Sent on 2026-12-13 as
+[COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935).
 
 ```sh
 git clone https://github.com/<you>/dlt-daemon && cd dlt-daemon

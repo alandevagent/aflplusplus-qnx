@@ -7,13 +7,14 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [x] GitHub login with a token limited to the `alandevagent` organization (December 11).
 - [x] Private repository `alandevagent/aflplusplus-qnx` created and `main` pushed (December 11).
       It is a new repository, not a fork of AFL++ (rules, Open-Source Contribution & Ports).
-- [ ] **dlt-daemon pull request first.** This repository contains the fix and its description
+- [x] **dlt-daemon pull request first.** Opened December 13 as
+      [COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935). This repository contains the fix and its description
       (`upstream/dlt-daemon/`, `upstream/pr-dlt.md`), so the maintainers should see the pull
       request before or together with it. The branch `fix-v2-hex64-bounds` is already pushed to
       the fork `alandevagent/dlt-daemon` and was re-checked on December 11 (`upstream/README.md`,
       "dlt-daemon"); what is left is to open the pull request in the browser with the text of
       `upstream/pr-dlt.md` (without its first comment block).
-- [ ] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
+- [x] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
       pull request" to "fix sent as a pull request:" with the address, and commit.
 - [ ] Make the repository **public** (Settings, General, Danger Zone, Change visibility), after
       the dlt-daemon pull request is open.

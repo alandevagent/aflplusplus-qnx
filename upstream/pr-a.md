@@ -25,5 +25,3 @@ if (fsrv.out_file) unlink(fsrv.out_file);            /* afl-analyze.c */
 - **Format:** `.custom-format.py` (clang-format 18) leaves both files unchanged.
 
 The changes were prepared with Claude Code and tested by hand as described above.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)

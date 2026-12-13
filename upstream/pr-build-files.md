@@ -26,5 +26,3 @@ merged I will change the README to build a plain upstream checkout and mark this
   half by `tests/upstream-checks.sh` in https://github.com/alandevagent/aflplusplus-qnx, give 18 passed, 0 failed, 2 skipped.
 - aarch64le was compiled and linked, not run.
 - Not tested: the Docker build environment.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -53,5 +53,3 @@ verbose message into text.
   input privately if that helps; it is not attached here.
 
 The change was prepared with Claude Code and checked as described above.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
