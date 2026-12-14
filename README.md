@@ -131,7 +131,9 @@ only by rmsan, and that the corrected driver and an ordinary client raise nothin
 
 Tested on QNX SDP 8.0 (QNX 8.0.0 target image for QEMU x86_64, made with `mkqnximage`, 4 CPUs,
 8 GB), toolchain `qcc` with GCC 12.2.0 (`gcc_ntox86_64`), built on Ubuntu 24.04 (WSL 2).
-Check results: [docs/test-results.md](docs/test-results.md).
+Check results: [docs/test-results.md](docs/test-results.md). The host-side checks (the
+front-end's unit tests, script syntax, patch format) also run in GitHub Actions on every push;
+what needs `qcc` or a target runs locally, because the SDK cannot be redistributed.
 
 Upstream: the dlt-daemon fix is sent as
 [COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935); the QNX support and a

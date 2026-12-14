@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  host:
+    # Host-side checks only: the QNX SDK cannot be redistributed, so everything that needs
+    # qcc or a QNX target (build.sh, tests/upstream-checks.sh, resmgr/test.sh) runs locally.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests of the afl-qnx front-end
+        run: python3 tests/test_afl_qnx.py
+      - name: Shell scripts parse
+        run: |
+          for f in $(git ls-files '*.sh'); do
+            case "$(head -1 "$f")" in '#!/bin/sh'*) sh -n "$f" ;; *) bash -n "$f" ;; esac
+          done
+      - name: The patches are well-formed
+        run: |
+          for p in patches/*.patch upstream/*/*.patch; do
+            git apply --stat "$p" > /dev/null
+          done
