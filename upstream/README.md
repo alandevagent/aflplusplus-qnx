@@ -3,7 +3,7 @@
 ## AFL++
 
 Two pull requests against AFL++'s `dev` branch, as its `CONTRIBUTING.md` asks.
-Both apply to `dev` at `3385f711` (2026-12-10). Each folder holds the commits as
+Both apply to `dev` at `1da0d4aa` (2026-12-13). Each folder holds the commits as
 `git format-patch` files.
 
 | Folder | Pull request | Commits |
@@ -43,11 +43,14 @@ assume it (without it `afl-tmin` crashes at exit on QNX).
 Before opening PR B, replace `A_NUMBER` in `pr-b.md` with PR A's number. The texts name this
 repository as `https://github.com/alandevagent/aflplusplus-qnx`.
 
-### How they were tested (2026-12-10)
+### How they were tested (2026-12-14, on `dev` at `1da0d4aa`)
 
-- Linux (Ubuntu 24.04, gcc 13.3, LLVM 18): `dev`, `dev` + PR A and `dev` + PR B
-  each built with `make all` and gave the same 64 passed, 0 failed in
-  `test-basic.sh`, `test-llvm.sh` and `test-gcc-plugin.sh`.
+- Linux (Ubuntu 24.04, gcc 13.3, LLVM 18): `dev`, `dev` + PR A, `dev` + PR B and
+  `dev` + PR A + PR B each built with `make all` and printed the same result lines in `test-basic.sh`,
+  `test-llvm.sh` and `test-gcc-plugin.sh`: 66 passing checks. One check,
+  "gcc_plugin denylist glob matching", fails in our setup on `dev` itself, with
+  and without the patches. (On December 10, at `3385f711`, each of `dev`,
+  `dev` + PR A and `dev` + PR B gave 64 passed, 0 failed.)
 - QNX 8.0.0 x86_64 (QEMU): `dev` + PR A + PR B built with `build.sh` (no extra
   patches) and `tests/upstream-checks.sh` gave 18 passed, 0 failed, 2 skipped.
 - Both series apply to `dev` one after the other with `git am`, and AFL++'s

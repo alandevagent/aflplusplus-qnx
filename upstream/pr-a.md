@@ -20,7 +20,7 @@ if (fsrv.out_file) unlink(fsrv.out_file);            /* afl-analyze.c */
 
 ## Testing
 
-- **Linux (Ubuntu 24.04, gcc 13.3, LLVM 18):** `test-basic.sh`, `test-llvm.sh` and `test-gcc-plugin.sh` give 64 passed and 0 failed, the same lines as `dev` without this change.
+- **Linux (Ubuntu 24.04, gcc 13.3, LLVM 18):** `test-basic.sh`, `test-llvm.sh` and `test-gcc-plugin.sh` print the same result lines as `dev` (`1da0d4aa`) without this change: 66 passing checks. One check, "gcc_plugin denylist glob matching", fails in our setup on `dev` itself, with and without this change.
 - **QNX 8.0 x86_64 (QEMU):** the `afl-tmin` check from `test-basic.sh` passes and no core file is left on the target. Without the fix, every run left a core.
 - **Format:** `.custom-format.py` (clang-format 18) leaves both files unchanged.
 
