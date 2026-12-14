@@ -208,7 +208,9 @@ not a fork.
    path (an exit before its file name is set), which we did not observe; both get a check.
 5. **Sanitizers** (`afl-cc.c`): `qcc` compiles `-fsanitize=address`/`undefined` but does not
    link the runtimes, so `afl-cc` adds `-lasan`/`-lubsan` for QNX when `AFL_USE_ASAN` or
-   `AFL_USE_UBSAN` is set.
+   `AFL_USE_UBSAN` is set, or when `-fsanitize=` names ASan, UBSan or a single UBSan check
+   such as `signed-integer-overflow` (the last case added after review of the upstream pull
+   request).
 6. **Fork server** (`afl-compiler-rt.o.c`): in our setup (ASan builds on a QEMU target) the
    fork server's `fork()` sometimes returned an error, and the session stopped with "Unable
    to request new process from fork server (OOM?)". It now retries for up to a second.

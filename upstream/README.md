@@ -11,7 +11,7 @@ Both apply to `dev` at `1da0d4aa` (2026-12-13). Each folder holds the commits as
 | Folder | Pull request | Commits |
 |---|---|---|
 | `pr-a-unlink-null/` | afl-tmin, afl-analyze: do not unlink(NULL) at exit | 1 |
-| `pr-b-qnx-support/` | QNX 8.0 support | 5 |
+| `pr-b-qnx-support/` | QNX 8.0 support | 6 |
 
 Our `patches/0006` (retry a failed `fork()` in the fork server) is not offered: it
 works around a failure whose cause we have not found, and a maintainer would
@@ -62,6 +62,25 @@ repository as `https://github.com/alandevagent/aflplusplus-qnx`.
   (clang-format 18.1.3) changes none of the files we touch; in our setup it rewrites
   `include/xxhash.h` on `dev` itself, with and without the patches. The compiler gives no
   warning in the changed files.
+
+### Review of PR B: single UBSan checks (2026-12-14)
+
+A review comment on #2967 noted that `have_ubsan` is set only for `-fsanitize=undefined`,
+so a QNX build with a single check such as `-fsanitize=signed-integer-overflow` got no
+`-lubsan`. We confirmed it: with `afl-gcc-fast` for QNX, `-fsanitize=signed-integer-overflow`
+and `-fsanitize=shift,null` failed to link (unresolved `__ubsan_handle_*`). Commit
+`pr-b-qnx-support/0006` (also `patches/0007` for our own build) records whether any
+`-fsanitize=` list names one of GCC's UBSan checks and links `libubsan` for it on QNX.
+`have_ubsan` is left as it is, so other platforms are unchanged. Checks after the change:
+
+- both cases link; on the QNX target the overflow build prints UBSan's "signed integer
+  overflow" report. `-fsanitize=undefined` and `-fsanitize=address` still link, and QNX's
+  GCC 12.2 accepts every check name in the list;
+- QNX x86_64, `dev` + PR A + PR B + the fix: 18 passed, 0 failed, 2 skipped, no core files;
+  our own build (`v5.03c` + `patches/0001`–`0007`): the same;
+- Linux: `test-basic.sh`, `test-llvm.sh` and `test-gcc-plugin.sh` print the same result lines
+  as before the fix (17, 39 and 10 passing; the denylist check as above);
+- `.custom-format.py` leaves `src/afl-cc.c` unchanged; no compiler warning in it.
 
 ## COVESA dlt-daemon
 

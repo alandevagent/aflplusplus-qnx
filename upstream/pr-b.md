@@ -20,6 +20,7 @@ Each commit is small, and none changes behaviour on other systems.
    - No `syscall()`: `afl-compiler-rt.o.c` probes with `write()`, as on OpenBSD.
 3. **`afl-cc`:** it runs on the build host, so its `#ifdef`s describe Linux, not the target. It now recognises QNX's compilers by name (`qcc`, `q++`, `nto*-gcc`, `*-nto-qnx*-gcc`) and leaves out `-ldl`, because QNX has `dlsym()` in libc and no libdl.
 4. **`afl-cc`, sanitizers:** `qcc` compiles `-fsanitize=address/undefined` but does not link the runtimes. For QNX targets, `afl-cc` adds `-lasan` and `-lubsan` when ASan or UBSan is requested.
+   A second commit also adds `-lubsan` when `-fsanitize=` names a single UBSan check (such as `signed-integer-overflow`); `have_ubsan` stays as it is, so other platforms are unchanged.
 5. **`docs/INSTALL.md`:** a "QNX 8.0" section with the build commands and how to run ASan builds on the target (`on -ad` to turn ASLR off).
 
 The GCC plugin needs no change. It builds with the host's `g++` against the plugin headers that ship with QNX's GCC 12.2.
