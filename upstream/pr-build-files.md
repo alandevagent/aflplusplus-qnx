@@ -4,7 +4,7 @@ Adds `ports/AFLplusplus`: build files for [AFL++](https://github.com/AFLplusplus
 a coverage-guided fuzzer, on QNX SDP 8.0 (`x86_64`, `aarch64le`).
 
 **Draft, because AFL++ needs source changes for QNX that are not merged yet.** They are
-proposed in AFLplusplus/AFLplusplus#B_NUMBER (and #A_NUMBER, a small fix it depends on). Until
+proposed in AFLplusplus/AFLplusplus#2967 (and #2966, a small fix it depends on). Until
 those are merged the README has the user apply the patches from https://github.com/alandevagent/aflplusplus-qnx. When they are
 merged I will change the README to build a plain upstream checkout and mark this ready.
 

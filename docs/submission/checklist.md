@@ -27,7 +27,8 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [x] No build output (`out/`) and no saved fuzzer inputs are there.
 
 ## 3. Pull requests (optional by the rules, good for the Impact criterion)
-- [ ] AFL++ PR A (`unlink(NULL)`), then PR B (QNX support) with A's number filled in.
+- [x] AFL++ PR A (`unlink(NULL)`): [AFLplusplus#2966](https://github.com/AFLplusplus/AFLplusplus/pull/2966); PR B (QNX support):
+      [AFLplusplus#2967](https://github.com/AFLplusplus/AFLplusplus/pull/2967). Both opened December 14.
 - [ ] qnx-ports/build-files draft pull request.
 - [ ] Note each address for the Devpost form ("URL of your pull request if you opened one").
 

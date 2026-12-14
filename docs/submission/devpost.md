@@ -49,8 +49,10 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
   as root and as an ordinary user (`on -u`), and the report says yes, no, or not shown from
   outside (findings that need the driver's own pulses).
 - **Upstream contributions:** a two-line fix for a read past the payload in COVESA dlt-daemon,
-  found on the QNX target, sent as a pull request (https://github.com/COVESA/dlt-daemon/pull/935); ready as pull requests:
-  QNX support and an `unlink(NULL)` fix for AFL++, AFL++ build files for qnx-ports/build-files.
+  found on the QNX target, sent as a pull request (https://github.com/COVESA/dlt-daemon/pull/935); QNX support for AFL++
+  (https://github.com/AFLplusplus/AFLplusplus/pull/2967) and an `unlink(NULL)` fix the port
+  exposed (https://github.com/AFLplusplus/AFLplusplus/pull/2966), both sent as pull requests;
+  AFL++ build files for qnx-ports/build-files, prepared.
 - **A codelab** in the qnx/codelabs format, and a page on how resource managers break and
   which tool finds each kind.
 
@@ -85,8 +87,8 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
   services are ordinary processes that take requests as messages, so each one can be fuzzed
   with coverage and AddressSanitizer like any program, on the target, and rmsan can compare
   what a handler reads with what the kernel delivered. It has already produced a two-line fix
-  for COVESA dlt-daemon, sent upstream as a pull request, and QNX support patches for AFL++,
-  prepared as pull requests.
+  for COVESA dlt-daemon, sent upstream as a pull request, and QNX support for AFL++ itself,
+  sent upstream as two pull requests.
 - **Innovation & AI Creativity:** rmsan reports a kind of bug that a crash signal and plain
   ASan do not show, by using how QNX delivers messages; "reachable without root" replays each
   finding as an ordinary user. How the AI agent was used, and how its work was checked, is
@@ -173,9 +175,12 @@ c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qem
   tag and patched by the build script.
 - Upstream project (the form's field for this category):
   https://github.com/AFLplusplus/AFLplusplus
-- Pull requests (the form's field, only those that are open): AFL++ `unlink(NULL)` fix, AFL++
-  QNX support, COVESA dlt-daemon fix (https://github.com/COVESA/dlt-daemon/pull/935), qnx-ports/build-files. Their texts are in
-  `upstream/`.
+- Pull requests (the form's field; all three are open):
+  - AFL++ QNX support: https://github.com/AFLplusplus/AFLplusplus/pull/2967
+  - AFL++ `unlink(NULL)` fix: https://github.com/AFLplusplus/AFLplusplus/pull/2966
+  - COVESA dlt-daemon fix: https://github.com/COVESA/dlt-daemon/pull/935
+
+  Their texts are in `upstream/`. Build files for qnx-ports/build-files are prepared, not sent.
 - Codelab (the form's Best Codelab field):
   https://github.com/alandevagent/aflplusplus-qnx/blob/main/docs/codelab/fuzz-qnx-aflplusplus/fuzz-qnx-aflplusplus.md
 - Video: VIDEO_URL

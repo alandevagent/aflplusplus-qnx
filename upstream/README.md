@@ -1,8 +1,10 @@
-# Pull requests to other projects (drafts, not opened)
+# Pull requests to other projects
 
 ## AFL++
 
-Two pull requests against AFL++'s `dev` branch, as its `CONTRIBUTING.md` asks.
+Two pull requests against AFL++'s `dev` branch, as its `CONTRIBUTING.md` asks, both sent on
+2026-12-14: [AFLplusplus#2966](https://github.com/AFLplusplus/AFLplusplus/pull/2966) (PR A) and
+[AFLplusplus#2967](https://github.com/AFLplusplus/AFLplusplus/pull/2967) (PR B).
 Both apply to `dev` at `1da0d4aa` (2026-12-13). Each folder holds the commits as
 `git format-patch` files.
 
@@ -15,9 +17,9 @@ Our `patches/0006` (retry a failed `fork()` in the fork server) is not offered: 
 works around a failure whose cause we have not found, and a maintainer would
 rightly ask for the cause first.
 
-### How to open them
+### How they were opened
 
-They are opened from your own GitHub fork of AFL++. Nothing here does it for you.
+From a GitHub fork of AFL++ (`alandevagent/AFLplusplus`), like this:
 
 ```sh
 git clone https://github.com/<you>/AFLplusplus && cd AFLplusplus
@@ -111,8 +113,7 @@ gh pr create --draft --repo qnx-ports/build-files --head <you>:aflplusplus \
   --title "AFLplusplus: build files for QNX 8.0" --body-file /path/to/pr-build-files.md
 ```
 
-Before opening it, replace `A_NUMBER` and `B_NUMBER` in `pr-build-files.md` with the AFL++
-pull requests' numbers, and in the copied
+Before opening it, in the copied
 `ports/AFLplusplus/README.md` replace the `../../` links (they point into this repository)
 with its address.
 

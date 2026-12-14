@@ -136,9 +136,10 @@ front-end's unit tests, script syntax, patch format) also run in GitHub Actions 
 what needs `qcc` or a target runs locally, because the SDK cannot be redistributed.
 
 Upstream: the dlt-daemon fix is sent as
-[COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935); the QNX support and a
-fix the port exposed are ready as two pull requests to AFL++, and the build files as a draft
-to qnx-ports ([`upstream/`](upstream)).
+[COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935); the QNX support is
+sent to AFL++ as [AFLplusplus#2967](https://github.com/AFLplusplus/AFLplusplus/pull/2967) and a fix the port exposed as
+[AFLplusplus#2966](https://github.com/AFLplusplus/AFLplusplus/pull/2966); the build files are prepared as a draft for qnx-ports
+([`upstream/`](upstream)).
 
 ## Use it
 
