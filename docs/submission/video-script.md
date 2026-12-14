@@ -10,6 +10,7 @@ The fuzzing steps take longer than their slots (step 1 about 1.5 minutes, step 3
 
 | Time | Screen | Narration |
 |---|---|---|
+| 0:00 | Opening card: the name, "Finds bugs in C code and drivers on QNX 8.0, automatically", and three boxes (makes inputs, runs your code, reports crashes); then three real findings from the driver example | "AFL++ for QNX finds bugs in C code and drivers on QNX 8.0, automatically. It is a fuzzer: it runs the code again and again with inputs it generates, and reports each crash with its source line. Here it finds the bugs planted in this QNX driver." (In the published video the rows below start about 20 seconds later than listed.) |
 | 0:00 | Title card: "AFL++ for QNX: fuzz resource managers on the QNX target" | "On QNX, drivers are ordinary processes that parse whatever their clients send. QNX's own security guide says a message's length field cannot be trusted. AFL++, a widely used fuzzer, had no QNX support." |
 | 0:15 | `ssh qnxvm uname -a` (demo step 0) | "This is a QNX 8.0 target in QEMU. Everything you will see runs on it." |
 | 0:20 | demo step 1: `./afl-qnx fuzz records --time 60`, then the summary | "One command builds a C library with QNX's compiler and AFL++'s instrumentation, fuzzes it on the target under AddressSanitizer, and points to the line: a one-byte heap overflow at records.c line 29." |

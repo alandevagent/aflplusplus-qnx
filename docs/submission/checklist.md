@@ -33,7 +33,7 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] Note each address for the Devpost form ("URL of your pull request if you opened one").
 
 ## 4. Video
-- [x] Made from recordings of real runs on the QNX target, following `video-script.md` (2:42).
+- [x] Made from recordings of real runs on the QNX target, following `video-script.md` (2:57; opening that says in plain words what it does added Dec 15).
       Under 3:00, English, no music, no third-party trademarks or logos, never AFL++'s status
       screen. Waits are cut and marked on screen.
 - [ ] Upload to YouTube as **Public**. Put the address in place of `VIDEO_URL` in `devpost.md`.
