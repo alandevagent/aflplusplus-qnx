@@ -32,13 +32,15 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] Note each address for the Devpost form ("URL of your pull request if you opened one").
 
 ## 4. Video
-- [ ] Record from `scripts/demo.sh` following `video-script.md`. Under 3:00, English, shows the
-      run on the QNX target, no music, no third-party trademarks or logos (show the HTML report with the browser in
-      full-screen mode, F11, so no browser name or logo is on screen), never AFL++'s status screen.
+- [x] Made from recordings of real runs on the QNX target, following `video-script.md` (2:42).
+      Under 3:00, English, no music, no third-party trademarks or logos, never AFL++'s status
+      screen. Waits are cut and marked on screen.
 - [ ] Upload to YouTube as **Public**. Put the address in place of `VIDEO_URL` in `devpost.md`.
 
 ## 5. Devpost form (from `devpost.md`)
 - [ ] Category: Open-Source Contribution & Ports.
+- [ ] Image gallery: the six images made from the video's scenes (3:2). The rules let judges
+      score from the text, images and video alone.
 - [ ] Repository URL; upstream project URL (`https://github.com/AFLplusplus/AFLplusplus`);
       pull-request URL(s); video URL.
 - [ ] Best Codelab field: the codelab's address in this repository (a pull request to

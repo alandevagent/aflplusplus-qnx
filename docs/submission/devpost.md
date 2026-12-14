@@ -77,10 +77,16 @@ of it. But AFL++, a widely used open-source fuzzer, had no QNX support.
 - **Design:** one command from source to report. `afl-qnx fuzz <target>` checks the setup,
   builds, fuzzes, replays, groups the findings, minimises a reproducer for each and writes
   HTML, JUnit and JSON, with an exit status for CI. A codelab takes a new user through it.
-- **Potential Impact:** on QNX, drivers and services are processes that parse what their
-  clients send. This gives teams in regulated markets a way to fuzz them on the target. It
-  has already produced a two-line fix for COVESA dlt-daemon, sent upstream as a pull request,
-  and QNX support patches for AFL++, prepared as pull requests.
+- **Potential Impact:** QNX runs where a system must keep answering: cars, medical devices,
+  industrial control. There a driver that acts on bytes its client never sent, or stops
+  answering, is a fault even when nothing crashes. Regulated markets ask for fuzz testing (the
+  FDA's February 2026 premarket cybersecurity guidance asks medical-device makers for evidence
+  of it), and before this port AFL++ had no QNX support. Why QNX fits: its drivers and
+  services are ordinary processes that take requests as messages, so each one can be fuzzed
+  with coverage and AddressSanitizer like any program, on the target, and rmsan can compare
+  what a handler reads with what the kernel delivered. It has already produced a two-line fix
+  for COVESA dlt-daemon, sent upstream as a pull request, and QNX support patches for AFL++,
+  prepared as pull requests.
 - **Innovation & AI Creativity:** rmsan reports a kind of bug that a crash signal and plain
   ASan do not show, by using how QNX delivers messages; "reachable without root" replays each
   finding as an ordinary user. How the AI agent was used, and how its work was checked, is
