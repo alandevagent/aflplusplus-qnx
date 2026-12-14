@@ -91,7 +91,7 @@ All results are about code we fuzzed, on our QEMU target; none is about QNX itse
 | `ringdev-fixed` (the same driver, corrected) | nothing in a 5-minute campaign |
 | [`dev-can-linux`](https://github.com/Deniz-Eren/dev-can-linux) (a third-party CAN driver for QNX, GPL-2.0), its own test suite under rmsan | no report. rmsan checked 105 messages, and for 80 of them watched bytes the client had not sent. The test results match the build without rmsan: the baud tests pass, and the io and raw tests fail in both builds in our setup, with virtual devices and no CAN hardware (`targets/dev-can-linux/check.sh`) |
 | [QNX's epoll service](https://github.com/qnx-ports/epoll) (Apache-2.0; a resource manager that runs as a thread in its client's process), built from its unmodified sources with rmsan linked in (`targets/epoll`) | fuzzed in a 10-minute campaign; any findings go to the maintainers |
-| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; two-line fix sent as a pull request: [COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935) ([`upstream/`](upstream)) |
+| [COVESA dlt-daemon](https://github.com/COVESA/dlt-daemon) `master` | a read past the payload in `dlt_message_argument_print_v2()`; two-line fix merged upstream on 2026-12-14: [COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935) ([`upstream/`](upstream)) |
 | [Eclipse zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) | at release tag 1.5.0, a 5-minute campaign found allocations whose size is taken from the input, in the locator decoder (upstream has since bounded that count: zenoh-pico #1237), and a failed bounds assertion when reading bytes. None of the three saved inputs shows anything on current `main`, and a 10-minute campaign on `main` found nothing |
 | Open-source libraries that QNX has ported (`targets/`) | fuzzed; any findings go to the maintainers |
 
@@ -135,10 +135,10 @@ Check results: [docs/test-results.md](docs/test-results.md). The host-side check
 front-end's unit tests, script syntax, patch format) also run in GitHub Actions on every push;
 what needs `qcc` or a target runs locally, because the SDK cannot be redistributed.
 
-Upstream: the dlt-daemon fix is sent as
-[COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935); the QNX support is
-sent to AFL++ as [AFLplusplus#2967](https://github.com/AFLplusplus/AFLplusplus/pull/2967) and a fix the port exposed as
-[AFLplusplus#2966](https://github.com/AFLplusplus/AFLplusplus/pull/2966); the build files are prepared as a draft for qnx-ports
+Upstream: the dlt-daemon fix is merged
+([COVESA/dlt-daemon#935](https://github.com/COVESA/dlt-daemon/pull/935)), and so is a fix the port
+exposed in AFL++ ([AFLplusplus#2966](https://github.com/AFLplusplus/AFLplusplus/pull/2966)); the QNX support is in review
+at AFL++ as [AFLplusplus#2967](https://github.com/AFLplusplus/AFLplusplus/pull/2967); the build files are prepared as a draft for qnx-ports
 ([`upstream/`](upstream)).
 
 ## Use it
