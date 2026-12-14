@@ -5,11 +5,14 @@ Subject: [PATCH 4/5] afl-tmin, afl-analyze: do not unlink(NULL) at exit
 
 afl-tmin frees out_file and sets it to NULL at the end of main() but
 leaves remove_out_file set, so its atexit handler calls unlink(NULL).
-afl-analyze's handler does the same when it exits before out_file is
-set (e.g. on a usage error). unlink(NULL) is undefined
-behaviour and faulted on our QNX 8.0 target: afl-tmin ended with
-SIGSEGV (and left a core) after every successful run. Found while
-porting AFL++ to QNX 8.0.
+unlink(NULL) is undefined behaviour and faulted on our QNX 8.0 target:
+afl-tmin ended with SIGSEGV (and left a core) after every successful
+run. Found while porting AFL++ to QNX 8.0.
+
+afl-analyze registers its handler before set_up_environment() sets
+fsrv.out_file, so an exit in between (the PFATAL when /dev/null cannot
+be opened) reaches unlink(NULL) as well. We did not observe that one;
+it gets the same check.
 ---
  src/afl-analyze.c | 2 +-
  src/afl-tmin.c    | 2 +-

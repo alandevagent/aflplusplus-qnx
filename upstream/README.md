@@ -53,8 +53,13 @@ repository as `https://github.com/alandevagent/aflplusplus-qnx`.
   `dev` + PR A and `dev` + PR B gave 64 passed, 0 failed.)
 - QNX 8.0.0 x86_64 (QEMU): `dev` + PR A + PR B built with `build.sh` (no extra
   patches) and `tests/upstream-checks.sh` gave 18 passed, 0 failed, 2 skipped.
-- Both series apply to `dev` one after the other with `git am`, and AFL++'s
-  formatter (clang-format 18) leaves every changed C file unchanged.
+- The same build without PR A (`dev` + PR B) left an `afl-tmin` core file on the target
+  after the checks; with PR A there was none. `dev` + PR A + PR B also builds for aarch64le
+  (not run: no aarch64 target).
+- Both series apply to `dev` one after the other with `git am`. `make code-format`
+  (clang-format 18.1.3) changes none of the files we touch; in our setup it rewrites
+  `include/xxhash.h` on `dev` itself, with and without the patches. The compiler gives no
+  warning in the changed files.
 
 ## COVESA dlt-daemon
 

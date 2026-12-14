@@ -5,8 +5,8 @@ Subject: [PATCH 2/5] Build on systems without endian.h, dirent.d_type or
  syscall()
 
 QNX has none of the three:
-- afl-performance.c: use the compiler's __BYTE_ORDER__ when <endian.h>
-  is not needed.
+- afl-performance.c: no <endian.h> on QNX; use the compiler's
+  __BYTE_ORDER__ when it is defined, before falling back to the header.
 - afl-fuzz-init.c, afl-cmin.c: when DT_REG is not defined, decide with
   stat() as the DT_UNKNOWN path already does.
 - afl-compiler-rt.o.c: no <sys/syscall.h> on QNX; probe readability with

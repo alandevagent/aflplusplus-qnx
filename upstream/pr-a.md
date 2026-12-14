@@ -1,13 +1,13 @@
 ## Please give basic information
 
 **Type of PR**: Bugfix
-**Purpose of this PR**: `afl-tmin` and `afl-analyze` can call `unlink(NULL)` from their exit handlers. This PR adds the missing NULL checks.
+**Purpose of this PR**: `afl-tmin` calls `unlink(NULL)` from its exit handler after every successful run, and `afl-analyze` can do so on an early exit. This PR adds the missing NULL checks.
 **I have tested the changes**: yes
 
 ## The bug
 
 - **`afl-tmin`:** at the end of `main()` it frees `out_file` and sets it to `NULL`, but leaves `remove_out_file` set. Its `atexit` handler then calls `unlink(NULL)`.
-- **`afl-analyze`:** its handler does the same when the program exits before `fsrv.out_file` is set, for example on a usage error.
+- **`afl-analyze`:** its handler is registered before `set_up_environment()` sets `fsrv.out_file`, so an exit in between (the `PFATAL` when `/dev/null` cannot be opened) reaches `unlink(NULL)` as well. We did not observe this one; it gets the same check.
 
 `unlink(NULL)` is undefined behaviour, so what happens depends on the C library: the call can fail quietly, or fault. On our QNX 8.0 target `afl-tmin` ended with SIGSEGV after every successful run and left a core file.
 

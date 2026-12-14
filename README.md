@@ -201,9 +201,10 @@ not a fork.
 3. **Compiler wrapper** (`afl-cc.c`): `afl-cc` runs on the build host, so its `#ifdef`s describe
    the host. It now recognises QNX's compilers (`qcc`, `q++`, `nto*-gcc`) and leaves out `-ldl`
    (QNX has `dlsym` in libc).
-4. **A bug the port exposed** (`afl-tmin.c`, `afl-analyze.c`): their exit handlers could call
+4. **A bug the port exposed** (`afl-tmin.c`, `afl-analyze.c`): `afl-tmin`'s exit handler called
    `unlink(NULL)`, which is undefined behaviour. It faulted on our QNX target: `afl-tmin`
-   ended with SIGSEGV after every successful run. The fix helps every platform.
+   ended with SIGSEGV after every successful run. `afl-analyze` has the same call on a rarer
+   path (an exit before its file name is set), which we did not observe; both get a check.
 5. **Sanitizers** (`afl-cc.c`): `qcc` compiles `-fsanitize=address`/`undefined` but does not
    link the runtimes, so `afl-cc` adds `-lasan`/`-lubsan` for QNX when `AFL_USE_ASAN` or
    `AFL_USE_UBSAN` is set.
