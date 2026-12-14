@@ -27,7 +27,7 @@ The GCC plugin needs no change. It builds with the host's `g++` against the plug
 ## Testing
 
 - **Linux (Ubuntu 24.04, gcc 13.3, LLVM 18):** `make all`, then `test-basic.sh`, `test-llvm.sh` and `test-gcc-plugin.sh` print the same result lines as `dev` (`1da0d4aa`) without this PR: 66 passing checks. One check, "gcc_plugin denylist glob matching", fails in our setup on `dev` itself, with and without this PR.
-- **QNX 8.0.0 x86_64 (QEMU, SDP 8.0, GCC 12.2):** AFL++'s own checks from `test-basic.sh` and `test-gcc-plugin.sh`, compiled on the host and run on the target, with the `unlink(NULL)` fix (PR A_NUMBER) applied. Result: 18 passed, 0 failed, 2 skipped, with no core files left on the target.
+- **QNX 8.0.0 x86_64 (QEMU, SDP 8.0, GCC 12.2):** AFL++'s own checks from `test-basic.sh` and `test-gcc-plugin.sh`, compiled on the host and run on the target, with the `unlink(NULL)` fix applied (a separate pull request, "afl-tmin, afl-analyze: do not unlink(NULL) at exit"). Result: 18 passed, 0 failed, 2 skipped, with no core files left on the target.
   - The two skipped checks are `afl-cmin.py` and `afl-cmin.bash`: the QNX image has no Python or bash.
 - **aarch64le:** builds; not run, because we had no aarch64 QNX target.
 - **Beyond the test scripts:** we have fuzzed libraries and QNX resource managers on the target with ASan using this build. The scripts and results are at https://github.com/alandevagent/aflplusplus-qnx.

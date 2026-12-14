@@ -40,7 +40,7 @@ gh pr create --repo AFLplusplus/AFLplusplus --base dev --head <you>:qnx-support 
 Open PR A first: it is small, helps every platform, and PR B's test results
 assume it (without it `afl-tmin` crashes at exit on QNX).
 
-Before opening PR B, replace `A_NUMBER` in `pr-b.md` with PR A's number. The texts name this
+`pr-b.md` names PR A by its title, so the two can be opened in either order. The texts name this
 repository as `https://github.com/alandevagent/aflplusplus-qnx`.
 
 ### How they were tested (2026-12-14, on `dev` at `1da0d4aa`)
