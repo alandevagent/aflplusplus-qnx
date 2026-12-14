@@ -176,15 +176,12 @@ c, python, qnx, qnx-sdp-8.0, qcc, aflplusplus, addresssanitizer, gcc-plugin, qem
 - Build and run instructions: the README's "Status" and "Use it" sections name QNX SDP 8.0,
   the target (QNX 8.0.0 x86_64 in QEMU) and the toolchain (`qcc`, GCC 12.2 from the SDP).
 
-## How this entry differs from our other entries
+## How this entry differs from our other entry
 This entry is a port of AFL++ and new sanitizer tooling for resource managers (C, patches,
 build files). qtk (https://github.com/alandevagent/qtk) is a separate host-side command-line
 tool in Python for everyday work with a QNX target (run, logs, coverage, leak checks). qtk can
 start this fuzzer for one program (`qtk fuzz`), and the two repositories share one small
 script that starts the QEMU machine (`scripts/qnxvm.sh`); nothing else is common.
-(Only if CppUTest for QNX is entered too, add: "CppUTest for QNX
-(https://github.com/alandevagent/cpputest-qnx) is the build files for a unit-testing framework
-and has no code in common with this entry.")
 
 ## Note on QNX results
 All results above are about software we fuzzed (our examples and open-source code). We

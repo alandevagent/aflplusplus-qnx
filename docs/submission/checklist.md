@@ -16,15 +16,15 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
       `upstream/pr-dlt.md` (without its first comment block).
 - [x] In `README.md` ("What it found", dlt-daemon row) change "a two-line fix is prepared as a
       pull request" to "fix sent as a pull request:" with the address, and commit.
-- [ ] Make the repository **public** (Settings, General, Danger Zone, Change visibility), after
-      the dlt-daemon pull request is open.
+- [x] Make the repository **public** (Settings, General, Danger Zone, Change visibility), after
+      the dlt-daemon pull request is open. Public since December 13.
 
 ## 2. Once it is public, check on GitHub while logged out
-- [ ] The "About" box shows the licence (GitHub already detects AGPL-3.0). The rules want it
+- [x] The "About" box shows the licence (GitHub already detects AGPL-3.0). The rules want it
       "detectable and visible".
-- [ ] Add a description and topics (qnx, fuzzing, aflplusplus) in "About".
-- [ ] `README.md` renders: the diagram, the tables, every link.
-- [ ] No build output (`out/`) and no saved fuzzer inputs are there.
+- [x] Add a description and topics (qnx, fuzzing, aflplusplus) in "About".
+- [x] `README.md` renders: the diagram, the tables, every link.
+- [x] No build output (`out/`) and no saved fuzzer inputs are there.
 
 ## 3. Pull requests (optional by the rules, good for the Impact criterion)
 - [ ] AFL++ PR A (`unlink(NULL)`), then PR B (QNX support) with A's number filled in.
@@ -44,7 +44,7 @@ the order to do it in. Deadline: December 15, 2026, 2:00 pm Eastern Time.
 - [ ] Best Codelab field: the codelab's address in this repository (a pull request to
       qnx/codelabs is not required for the prize).
 - [ ] Description, including "Where the QNX-specific parts are" (the rules ask us to point
-      reviewers to the files) and "How this entry differs from our other entries".
+      reviewers to the files) and "How this entry differs from our other entry".
 - [ ] Submit by December 14; the form cannot be changed after the deadline.
 
 ## 6. Afterwards
