@@ -191,7 +191,7 @@ ssh qnxvm 'cd /tmp/afl && LD_LIBRARY_PATH=/tmp/afl/lib AFL_NO_UI=1 AFL_SKIP_CPUF
 ## What the patches change
 
 AFL++ [v5.03c](https://github.com/AFLplusplus/AFLplusplus/tree/v5.03c)
-(commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`), six small patches; this repository is
+(commit `dbaf11913c1b2702dee5b4d3dcfffd52f1defe50`), seven small patches; this repository is
 not a fork.
 
 1. **Build** (`GNUmakefile`): `make SYS=QNX` cross-compiles the fuzzer with `qcc`. QNX has no
